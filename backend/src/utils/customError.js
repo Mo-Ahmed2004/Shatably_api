@@ -6,5 +6,4 @@ class customError extends Error {
         this.isOperational = true;
     };
 }
-
 export default customError;
