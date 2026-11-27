@@ -21,6 +21,8 @@ The current repository is focused on the Node.js and Express backend. PostgreSQL
 
 <p>
   <img alt="Express 5" src="https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white" />
+  <img alt="swagger-jsdoc" src="https://img.shields.io/badge/swagger--jsdoc-OpenAPI%20generator-85EA2D" />
+  <img alt="swagger-ui-express" src="https://img.shields.io/badge/swagger--ui--express-API%20docs-85EA2D" />
   <img alt="pino-http" src="https://img.shields.io/badge/pino--http-11.x-68727D" />
 </p>
 
