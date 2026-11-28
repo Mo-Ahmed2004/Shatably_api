@@ -1,17 +1,17 @@
 # ========================
 # Environment Variables
 # ========================
-/.env
-/.env.*
-!/.env.example
+.env
+.env.*
+!.env.example
 
 # ========================
 # Dependencies
 # ========================
-/node_modules/
+node_modules/
 
 # ========================
-# Prisma (generated client)
+# Prisma (generated files)
 # ========================
 /src/generated/prisma/
 
@@ -32,7 +32,7 @@ coverage/
 *.log
 
 # ========================
-# Package Manager
+# Package Manager & Cache
 # ========================
 .npm/
 .cache/
