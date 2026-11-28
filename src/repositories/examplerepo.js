@@ -1,1 +1,1 @@
-module.exports = { placeholder: true };
+import prisma from '../config/DBconnection.js';
