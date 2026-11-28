@@ -3,24 +3,28 @@ import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 
 import logger from './utils/logger.js';
+import { AppError } from './utils/customError.js';
 import errorHandler from './middlewares/errorHandlingMiddleware.js';
 import openApiSpecification from './config/Swagger.js';
 
-//Intiating express app
+// ─── Initialise Express ───────────────────────────────────────────────────────
 const app = express();
 
-//Request life-Cycle begin
-app.use(pinoHttp({logger}));
+// ─── Global Middleware ────────────────────────────────────────────────────────
+app.use(pinoHttp({ logger }));
 app.use(express.json());
-//this route serves swagger Ui -> loaded by browser
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
-//routes begin
 
-app.all('*', (req, res, next) => {
+// ─── Swagger UI ───────────────────────────────────────────────────────────────
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
+
+// ─── Routes ───────────────────────────────────────────────────────────────────
+
+// ─── 404 Catch-All ────────────────────────────────────────────────────────────
+app.use((req, res, next) => {
   next(new AppError(`Cannot find ${req.originalUrl} on this server!`, 404));
 });
-//routes end
-app.use(errorHandler);
 
+// ─── Global Error Handler
+app.use(errorHandler);
 
 export default app;
