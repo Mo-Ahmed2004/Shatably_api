@@ -1,7 +1,16 @@
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
 import logger from '../utils/logger.js';
 
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL_POOLED, //takes the pooled string ->for concurrent requests
+});
+
+const adapter = new PrismaPg(pool);
+
 const prisma = new PrismaClient({
+  adapter,
   log:
     process.env.NODE_ENV === 'development'
       ? ['query', 'warn', 'error']
@@ -20,8 +29,8 @@ export async function connectDB() {
 
 export async function disconnectDB() {
   await prisma.$disconnect();
+  await pool.end();
   logger.info('Disconnected from PostgreSQL');
 }
 
-// Every repository imports this ONE instance
 export default prisma;

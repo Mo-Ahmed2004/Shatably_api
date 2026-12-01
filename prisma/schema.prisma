@@ -1,22 +1,463 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-
-//your schema lies here -> add your tables
-
-//example 
-model User {
-  id           String        @id @default(uuid())
-  fullName     String        @map("full_name")
-  email        String        @unique
-  city         String
-  trade        String?
-  createdAt    DateTime      @default(now()) @map("created_at")
+// ==========================================
+// ENUMS
+// ==========================================
+enum JobPostStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  BANNED
 }
-//end example
+
+enum ApplicationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum ContractStatus {
+  ACTIVE
+  COMPLETED
+  TERMINATED
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  REJECTED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING_VERIFICATION
+  COMPLETED
+  REJECTED
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+}
+
+enum trade_types{
+  PLUMBING          
+  ELECTRICAL        
+  PAINTING          
+  CARPENTRY         
+  TILING            
+  MARBLE_GRANITE    
+  PLASTERING        
+  GYPSUM_BOARD      
+  ALUMETAL         
+  HVAC              
+  FLOORING          
+  GLASS_MIRRORS     
+  IRONWORK          
+  INTERIOR_DESIGN  
+  LANDSCAPING 
+  SMART_HOME        
+}
+
+// ==========================================
+// 1. USERS
+// ==========================================
+model User {
+  u_id           String  @id @default(uuid()) @db.Uuid
+  fname          String
+  lname          String
+  email          String  @unique
+  phone_num      String  @unique
+  password       String
+  city           String
+  area           String?
+  street         String?
+  account_status String
+  preferred_lang String?
+
+  admin    Admin?
+  client   Client?
+  provider Provider?
+  messages Message[]
+
+  @@map("users")
+}
+
+model Admin {
+  u_id String @id @db.Uuid
+  role String
+
+  user              User       @relation(fields: [u_id], references: [u_id], onDelete: Cascade)
+  verifiedProviders Provider[] @relation("AdminVerifiesProvider")
+  approvedPayments  Payment[]  @relation("AdminApprovesPayment")
+
+  @@map("admins")
+}
+
+model Client {
+  u_id String @id @db.Uuid
+
+  user     User      @relation(fields: [u_id], references: [u_id], onDelete: Cascade)
+  jobPosts JobPost[]
+  chats    Chat[]
+
+  @@map("clients")
+}
+
+model Provider {
+  u_id                 String    @id @db.Uuid
+  description          String    @db.Text
+  doc_status           String
+  avg_rating           Decimal?  @db.Decimal(3, 2)
+  verified_by_admin_id String?   @db.Uuid
+  verified_at          DateTime?
+
+  user               User        @relation(fields: [u_id], references: [u_id], onDelete: Cascade)
+  verifiedByAdmin    Admin?      @relation("AdminVerifiesProvider", fields: [verified_by_admin_id], references: [u_id], onDelete: SetNull)
+  verificationDocs   ProviderVerificationDoc[]
+  trades             ProviderTrade[]
+  contractingCompany ContractingCompany?
+  worker             Worker?
+  team               Team?
+  jobApplications    JobApplication[]
+  jobInvitations     JobInvitation[]
+  chats              Chat[]
+
+  @@map("providers")
+}
+
+model ProviderVerificationDoc {
+  id          String    @id @default(uuid()) @db.Uuid
+  provider_id String    @db.Uuid
+  file_url    String
+  uploaded_at DateTime? @default(now())
+
+  provider Provider @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+
+  @@map("provider_verification_docs")
+}
+
+model ProviderTrade {
+  provider_id String @db.Uuid
+  trade trade_types
+
+  provider Provider @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+
+  @@id([provider_id, trade])
+  @@map("provider_trades")
+}
+
+// ==========================================
+// 2. PROVIDER SUBTYPES
+// ==========================================
+model ContractingCompany {
+  provider_id String    @id @db.Uuid
+  name        String
+  rep_title   String?
+  found_at    DateTime? @db.Date
+
+  provider Provider @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+
+  @@map("contracting_companies")
+}
+
+model Worker {
+  provider_id  String  @id @db.Uuid
+  hourly_rate  Decimal @db.Decimal(10, 2)
+  availability String?
+  experience   String?
+
+  provider       Provider    @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+  ledTeams       Team?        @relation("WorkerLeadsTeam")
+  teamMembership TeamMember?
+
+  @@map("workers")
+}
+
+model Team {
+  team_id  String   @id @db.Uuid
+  leader_id    String @unique  @db.Uuid
+  availability String?
+  created_at   DateTime @default(now())
+
+  provider Provider     @relation(fields: [team_id], references: [u_id], onDelete: Cascade)
+  leader   Worker       @relation("WorkerLeadsTeam", fields: [leader_id], references: [provider_id], onDelete: Cascade)
+  members  TeamMember[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  team_id   String   @db.Uuid
+  worker_id String   @id @db.Uuid
+  joined_at DateTime @default(now())
+
+  team   Team   @relation(fields: [team_id], references: [team_id], onDelete: Cascade)
+  worker Worker @relation(fields: [worker_id], references: [provider_id], onDelete: Cascade)
+
+  @@map("team_members")
+}
+
+// ==========================================
+// 3. JOB POSTS
+// ==========================================
+model JobPost {
+  post_id        String        @id @default(uuid()) @db.Uuid
+  posted_by      String        @db.Uuid
+  title          String
+  description    String?       @db.Text
+  property_type  String
+  property_space String?
+  location       String
+  budget         Decimal?      @db.Decimal(12, 2)
+  status         JobPostStatus @default(OPEN)
+  created_at     DateTime      @default(now())
+
+  client       Client           @relation(fields: [posted_by], references: [u_id], onDelete: Cascade)
+  trades       JobPostTrade[]
+  photos       JobPostPhoto[]
+  applications JobApplication[]
+  invitations  JobInvitation[]
+
+  @@map("job_posts")
+}
+
+model JobPostTrade {
+  post_id String @db.Uuid
+  type    String
+  count   Int
+
+  jobPost JobPost @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+
+  @@id([post_id, type])
+  @@map("job_post_trades")
+}
+
+model JobPostPhoto {
+  id        String @id @default(uuid()) @db.Uuid
+  post_id   String @db.Uuid
+  photo_url String
+
+  jobPost JobPost @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+
+  @@map("job_post_photos")
+}
+
+// ==========================================
+// 4. APPLICATIONS, INVITATIONS & CONTRACTS
+// ==========================================
+model JobApplication {
+  app_id      String            @id @default(uuid()) @db.Uuid
+  post_id     String            @db.Uuid
+  provider_id String            @db.Uuid
+  noti_id     String?           @unique @db.Uuid
+  bid         Decimal           @db.Decimal(12, 2)
+  message     String?           @db.Text
+  start_date  DateTime          @db.Date
+  duration    String
+  status      ApplicationStatus @default(PENDING)
+
+  jobPost               JobPost                @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+  provider              Provider               @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+  notification          Notification?          @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+  invitationApplication InvitationApplication?
+  contract              Contract?
+  milestones            Milestone[]
+
+  @@unique([post_id , provider_id])
+  @@map("job_applications")
+}
+
+model JobInvitation {
+  inv_id      String           @id @default(uuid()) @db.Uuid
+  post_id     String           @db.Uuid
+  provider_id String           @db.Uuid
+  noti_id     String?          @unique @db.Uuid
+  message     String?          @db.Text
+  status      InvitationStatus @default(PENDING)
+
+  jobPost               JobPost                @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+  provider              Provider               @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+  notification          Notification?          @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+  invitationApplication InvitationApplication?
+
+  @@unique([post_id , provider_id])
+  @@map("job_invitations")
+}
+
+model InvitationApplication {
+  inv_id String @id @db.Uuid
+  app_id String @unique @db.Uuid
+
+  invitation  JobInvitation  @relation(fields: [inv_id], references: [inv_id], onDelete: Cascade)
+  application JobApplication @relation(fields: [app_id], references: [app_id], onDelete: Cascade)
+
+  @@map("invitation_applications")
+}
+
+model Contract {
+  c_id   String         @id @default(uuid()) @db.Uuid
+  app_id String         @unique @db.Uuid
+  status ContractStatus @default(ACTIVE)
+
+  application       JobApplication     @relation(fields: [app_id], references: [app_id], onDelete: Restrict)
+  review            Review?
+  contractPortfolio ContractPortfolio?
+
+  @@map("contracts")
+}
+
+model Milestone {
+  m_id        String          @id @default(uuid()) @db.Uuid
+  app_id      String          @db.Uuid
+  noti_id     String?         @unique @db.Uuid
+  title       String
+  description String?         @db.Text
+  amount      Decimal         @db.Decimal(12, 2)
+  due_date    DateTime        @db.Date
+  status      MilestoneStatus @default(PENDING)
+
+  application  JobApplication @relation(fields: [app_id], references: [app_id], onDelete: Cascade)
+  notification Notification?  @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+  payment      Payment?
+
+  @@map("milestones")
+}
+
+// ==========================================
+// 5. PAYMENTS, REVIEWS & NOTIFICATIONS
+// ==========================================
+model Payment {
+  p_id                 String        @id @default(uuid()) @db.Uuid
+  milestone_id         String        @unique @db.Uuid
+  noti_id              String?       @unique @db.Uuid
+  fee_percent          Decimal       @db.Decimal(5, 2)
+  verification_img     String?
+  approved_by_admin_id String?       @db.Uuid
+  status               PaymentStatus @default(UNPAID)
+  created_at           DateTime      @default(now())
+
+  milestone       Milestone     @relation(fields: [milestone_id], references: [m_id], onDelete: Restrict)
+  notification    Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+  approvedByAdmin Admin?        @relation("AdminApprovesPayment", fields: [approved_by_admin_id], references: [u_id], onDelete: SetNull)
+
+  @@map("payments")
+}
+
+model Review {
+  r_id        String       @id @default(uuid()) @db.Uuid
+  contract_id String       @unique @db.Uuid
+  rating      Int?
+  comment     String?      @db.Text
+  status      ReviewStatus @default(PUBLISHED)
+  created_at  DateTime?    @default(now())
+
+  contract Contract @relation(fields: [contract_id], references: [c_id], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+model Notification {
+  notification_id String             @id @default(uuid()) @db.Uuid
+  message         String             @db.Text
+  status          NotificationStatus @default(UNREAD)
+  created_at      DateTime           @default(now())
+
+  jobApplication JobApplication?
+  jobInvitation  JobInvitation?
+  milestone      Milestone?
+  payment        Payment?
+  chatMessage    Message?
+
+  @@map("notifications")
+}
+
+// ==========================================
+// 6. PORTFOLIO & NORMALIZED IMAGES
+// ==========================================
+model PortfolioItem {
+  pid         String  @id @default(uuid()) @db.Uuid
+  title       String
+  description String? @db.Text
+
+  images            PortfolioItemImage[]
+  contractPortfolio ContractPortfolio?
+
+  @@map("portfolio_items")
+}
+
+model PortfolioItemImage {
+  id        String @id @default(uuid()) @db.Uuid
+  pid       String @db.Uuid
+  image_url String
+
+  portfolioItem PortfolioItem @relation(fields: [pid], references: [pid], onDelete: Cascade)
+
+  @@map("portfolio_item_images")
+}
+
+model ContractPortfolio {
+  contract_id String @id @db.Uuid
+  pid         String @unique @db.Uuid
+
+  contract      Contract      @relation(fields: [contract_id], references: [c_id], onDelete: Cascade)
+  portfolioItem PortfolioItem @relation(fields: [pid], references: [pid], onDelete: Cascade)
+
+  @@map("contract_portfolio")
+}
+
+// ==========================================
+// 7. CHAT & MESSAGES
+// ==========================================
+model Chat {
+  chat_id     String   @id @default(uuid()) @db.Uuid
+  client_id   String?   @db.Uuid
+  provider_id String?   @db.Uuid
+  created_at  DateTime @default(now())
+
+  client   Client?    @relation(fields: [client_id], references: [u_id], onDelete: SetNull)
+  provider Provider?  @relation(fields: [provider_id], references: [u_id], onDelete: SetNull)
+  messages Message[]
+
+  @@unique([client_id, provider_id])
+  @@map("chats")
+}
+
+model Message {
+  chat_id   String    @db.Uuid
+  sender_id String?    @db.Uuid
+  noti_id   String?   @unique @db.Uuid
+  msg_id    String    @default(uuid()) @db.Uuid
+  content   String    @db.Text
+  sent_at   DateTime  @default(now())
+  read_at   DateTime?
+
+  chat         Chat          @relation(fields: [chat_id], references: [chat_id], onDelete: Cascade)
+  sender       User?          @relation(fields: [sender_id], references: [u_id], onDelete: SetNull)
+  notification Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+
+  @@id([chat_id, msg_id])
+  @@map("messages")
+}
+
+//////////

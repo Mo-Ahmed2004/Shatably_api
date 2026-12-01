@@ -11,11 +11,6 @@
 node_modules/
 
 # ========================
-# Prisma (generated files)
-# ========================
-/src/generated/prisma/
-
-# ========================
 # Build & Output
 # ========================
 dist/
