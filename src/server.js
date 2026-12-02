@@ -14,6 +14,7 @@ const port = process.env.PORT ?? 3000;
 await connectDB();
 const server = app.listen(port, () => logger.info({ port }, 'Server started'));
 
+//shutting down
 const shutdown = async (signal) => {
   logger.info({ signal }, 'Shutdown signal received — closing server');
   server.close(async () => {
@@ -21,7 +22,6 @@ const shutdown = async (signal) => {
     process.exit(0);
   });
 };
-
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 

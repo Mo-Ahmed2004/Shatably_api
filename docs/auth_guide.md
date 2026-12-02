@@ -1,4 +1,4 @@
-# Hybrid Authentication Guide (Argon2 + JWT + HttpOnly Cookies)
+# Cookie-Based Authentication Guide (Argon2 + JWT + HttpOnly Cookies)
 
 This guide explains how to implement **hybrid authentication** in Shatably's Express 5 + Prisma 7 backend using:
 
@@ -21,19 +21,19 @@ Pure JWT and pure server-side sessions each have a weakness:
 ### How Hybrid Auth Works
 
 1. **Access Token (JWT, short-lived — e.g. 15 minutes):**
-   - Sent in the `Authorization: Bearer <token>` header.
+   - Stored in an `HttpOnly` cookie and sent automatically with API requests.
    - Verified in memory with `jwt.verify()` — **no database query** on protected routes.
 2. **Refresh Token (opaque random string, long-lived — e.g. 7 days):**
    - Stored in an **`HttpOnly` cookie** (JavaScript in the browser cannot read it, protecting against XSS).
    - Its **SHA-256 hash** is stored in the `refresh_tokens` PostgreSQL table.
-   - Only used on `/api/auth/refresh` and `/api/auth/logout`.
+   - Read by the backend on `/api/v1/auth/refresh` and `/api/v1/auth/logout`.
    - Can be revoked immediately on logout, password change, or suspicious reuse.
 
 ```
-Login ──► Returns { accessToken } in JSON  +  Sets refreshToken in HttpOnly Cookie
+Login ──► Returns { status: 'success' } + Sets accessToken and refreshToken cookies
                 │                                    │
                 ▼ (every API call)                   ▼ (when accessToken expires)
-   Authorization: Bearer <jwt>             POST /api/auth/refresh (cookie auto-sent)
+       accessToken cookie                    POST /api/v1/auth/refresh
    Verified in memory (fast!)              Checked in DB + rotated ──► New pair issued
 ```
 
@@ -48,7 +48,7 @@ npm install argon2 cookie-parser jsonwebtoken
 | Package | Purpose |
 | :--- | :--- |
 | `argon2` | Password hashing using `argon2id` (memory-hard; winner of the Password Hashing Competition) |
-| `cookie-parser` | Parses `Cookie` headers into `req.cookies` so we can read the `HttpOnly` refresh token |
+| `cookie-parser` | Parses `Cookie` headers into `req.cookies` so we can read both `HttpOnly` tokens |
 | `jsonwebtoken` | Signs and verifies short-lived access JWTs |
 | `node:crypto` *(built-in)* | Generates random refresh tokens and hashes them with SHA-256 before DB storage |
 
@@ -112,7 +112,7 @@ app.use(express.json());
 app.use(cookieParser());         // Populates req.cookies
 ```
 
-> **CORS Note:** When connecting a React frontend on a different origin, configure `cors({ origin: process.env.CLIENT_URL, credentials: true })` so the browser is allowed to send and receive `HttpOnly` cookies.
+> **CORS Note:** For a frontend on a different origin, configure CORS with the exact frontend origin and `credentials: true`, and send requests with credentials enabled. The current cookie policy is `sameSite: 'strict'`; if the frontend and backend are cross-site (not merely different origins), use `sameSite: 'none'` and HTTPS (`secure: true`) in production.
 
 ---
 
@@ -144,13 +144,20 @@ export const verifyPassword = async (hashedPassword, plainPassword) => {
 
 ---
 
-### 5.2 — Token & Cookie Helpers (`src/utils/tokens.js`)
+### 5.2 — Token & Cookie Helpers (`src/utils/token.js`)
 
 ```js
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
+const ACCESS_COOKIE_NAME = 'accessToken';
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict',
+  path: '/api/v1',
+};
 
 export const signAccessToken = (payload) => {
   return jwt.sign(payload, process.env.JWT_ACCESS_SECRET, {
@@ -177,32 +184,37 @@ export const generateRefreshToken = () => {
 
 export const setRefreshCookie = (res, rawToken, expiresAt) => {
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
-    httpOnly: true,                                      // JS cannot access via document.cookie
-    secure: process.env.NODE_ENV === 'production',       // HTTPS-only in production
-    sameSite: 'strict',                                  // Protects against CSRF
-    path: '/api/auth',                                   // Only sent to auth endpoints
+    ...COOKIE_OPTIONS,
     expires: expiresAt,
   });
 };
 
 export const clearRefreshCookie = (res) => {
-  res.clearCookie(REFRESH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    path: '/api/auth',
+  res.clearCookie(REFRESH_COOKIE_NAME, COOKIE_OPTIONS);
+};
+
+export const setAccessCookie = (res, accessToken) => {
+  const { exp } = jwt.decode(accessToken) || {};
+  if (!Number.isFinite(exp)) throw new Error('Access token must include an expiration');
+
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+    ...COOKIE_OPTIONS,
+    maxAge: Math.max(0, exp * 1000 - Date.now()),
   });
+};
+
+export const clearAccessCookie = (res) => {
+  res.clearCookie(ACCESS_COOKIE_NAME, COOKIE_OPTIONS);
 };
 ```
 
-**Why `path: '/api/auth'`?**  
-The browser will only attach the refresh cookie to requests under `/api/auth/*` (like `/api/auth/refresh` and `/api/auth/logout`) — it is never unnecessarily sent to regular API endpoints.
+Both cookies use `path: '/api/v1'`, matching the API mount in `src/app.js`. This lets the access cookie reach protected API routes and ensures each cookie is cleared with the same options used to set it.
 
 ---
 
 ## 6. MVC Implementation Example
 
-### 6.1 — Repository (`src/repositories/authRepository.js`)
+### 6.1 — Repository (`src/repositories/auth.js`)
 
 ```js
 import prisma from '../config/DBconnection.js';
@@ -242,16 +254,16 @@ export const revokeAllUserTokens = (user_id) => {
 
 ---
 
-### 6.2 — Service (`src/services/authService.js`)
+### 6.2 — Service (`src/services/auth.js`)
 
 ```js
-import * as authRepo from '../repositories/authRepository.js';
+import * as authRepo from '../repositories/auth.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
   signAccessToken,
   generateRefreshToken,
   hashToken,
-} from '../utils/tokens.js';
+} from '../utils/token.js';
 import { AppError } from '../utils/customError.js';
 
 const issueSession = async (user, ip = null) => {
@@ -318,17 +330,23 @@ export const logout = async (rawToken) => {
 
 ---
 
-### 6.3 — Controller (`src/controllers/authController.js`)
+### 6.3 — Controller (`src/controllers/auth.js`)
 
 ```js
-import * as authService from '../services/authService.js';
-import { setRefreshCookie, clearRefreshCookie } from '../utils/tokens.js';
+import * as authService from '../services/auth.js';
+import {
+  setAccessCookie,
+  setRefreshCookie,
+  clearAccessCookie,
+  clearRefreshCookie,
+} from '../utils/token.js';
 
 export const login = async (req, res) => {
   const { accessToken, rawToken, expiresAt } = await authService.login(req.body, req.ip);
 
+  setAccessCookie(res, accessToken);
   setRefreshCookie(res, rawToken, expiresAt);
-  res.json({ status: 'success', accessToken });
+  res.json({ status: 'success' });
 };
 
 export const refresh = async (req, res) => {
@@ -337,12 +355,14 @@ export const refresh = async (req, res) => {
     req.ip
   );
 
+  setAccessCookie(res, accessToken);
   setRefreshCookie(res, rawToken, expiresAt);
-  res.json({ status: 'success', accessToken });
+  res.json({ status: 'success' });
 };
 
 export const logout = async (req, res) => {
   await authService.logout(req.cookies.refreshToken);
+  clearAccessCookie(res);
   clearRefreshCookie(res);
   res.status(204).send();
 };
@@ -355,23 +375,24 @@ export const logout = async (req, res) => {
 Protect any route using `authenticate`:
 
 ```js
-import { verifyAccessToken } from '../utils/tokens.js';
+import { verifyAccessToken } from '../utils/token.js';
 import { AppError } from '../utils/customError.js';
 
 export const authenticate = (req, res, next) => {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
+  const token = req.cookies?.accessToken;
+  if (!token) {
     return next(new AppError('Authentication required', 401));
   }
 
-  const token = header.split(' ')[1];
+  let decoded;
   try {
-    const decoded = verifyAccessToken(token);
-    req.user = { u_id: decoded.sub };
-    next();
+    decoded = verifyAccessToken(token);
   } catch {
-    next(new AppError('Invalid or expired access token', 401));
+    return next(new AppError('Invalid or expired access token', 401));
   }
+
+  req.user = { u_id: decoded.sub };
+  return next();
 };
 ```
 
@@ -379,13 +400,13 @@ export const authenticate = (req, res, next) => {
 
 ---
 
-### 6.5 — Routes (`src/routes/authRoutes.js`)
+### 6.5 — Routes (`src/routes/auth.js`)
 
 ```js
 import { Router } from 'express';
 import validate from '../middlewares/validatorMiddleware.js';
 import { loginSchema } from '../validations/authValidator.js';
-import { login, refresh, logout } from '../controllers/authController.js';
+import { login, refresh, logout } from '../controllers/auth.js';
 
 const router = Router();
 
@@ -402,8 +423,8 @@ export default router;
 
 - [ ] `cookieParser()` registered before routes in `src/app.js`
 - [ ] Passwords hashed with `argon2id` (`hashPassword`) — never stored or logged in plaintext
-- [ ] Access tokens short-lived (`15m`) and sent via `Authorization: Bearer`
+- [ ] Access tokens short-lived (`15m`) and stored in an `HttpOnly` cookie
 - [ ] Refresh tokens random (`crypto.randomBytes(64)`), stored **only as SHA-256 hashes** in `refresh_tokens`
-- [ ] Refresh cookie set with `httpOnly: true`, `sameSite: 'strict'`, `secure: true` in production, and `path: '/api/auth'`
+- [ ] Both cookies use `httpOnly: true`, `sameSite: 'strict'`, `secure: true` in production, and `path: '/api/v1'`
 - [ ] Refresh token rotation + reuse detection enabled in `authService.refreshSession`
 - [ ] `JWT_ACCESS_SECRET` kept in `.env` (never committed)

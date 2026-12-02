@@ -9,27 +9,27 @@ import errorHandler from './middlewares/errorHandlingMiddleware.js';
 import openApiSpecification from './config/Swagger.js';
 import authRouter from './routes/auth.js';
 
-// ─── Initialise Express ───────────────────────────────────────────────────────
+//Initialise Express
 const app = express();
 
-// ─── Global Middleware ────────────────────────────────────────────────────────
+//Global Middlewares
 app.use(pinoHttp({ logger }));
 app.use(express.json());
 app.use(cookieParser());
 
-// ─── Swagger UI ───────────────────────────────────────────────────────────────
+//Swagger UI
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
 
-// ─── Routes ───────────────────────────────────────────────────────────────────
+//Routes 
 app.use('/api/v1/auth', authRouter);
 
 
-// ─── 404 Catch-All ────────────────────────────────────────────────────────────
+//Catch-All
 app.use((req, res, next) => {
   next(new AppError(`Cannot find ${req.originalUrl} on this server!`, 404));
 });
 
-// ─── Global Error Handler
+//Global Error Handler
 app.use(errorHandler);
 
 export default app;

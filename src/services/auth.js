@@ -1,10 +1,10 @@
-import * as authRepo from '../repositories/authRepository.js';
+import * as authRepo from '../repositories/auth.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
   signAccessToken,
   generateRefreshToken,
   hashToken,
-} from '../utils/tokens.js';
+} from '../utils/token.js';
 import { AppError } from '../utils/customError.js';
 
 const issueSession = async (user, ip = null) => {

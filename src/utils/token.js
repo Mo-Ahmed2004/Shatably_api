@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
+const ACCESS_COOKIE_NAME = 'accessToken';
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'strict',
+  path: '/api/v1',
+};
 
 export const signAccessToken = (payload) => {
   return jwt.sign(payload, process.env.JWT_ACCESS_SECRET, {
@@ -28,19 +35,27 @@ export const generateRefreshToken = () => {
 
 export const setRefreshCookie = (res, rawToken, expiresAt) => {
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
-    httpOnly: true,                                      // JS cannot access via document.cookie
-    secure: process.env.NODE_ENV === 'production',       // HTTPS-only in production
-    sameSite: 'strict',                                  // Protects against CSRF
-    path: '/api/auth',                                   // Only sent to auth endpoints
+    ...COOKIE_OPTIONS,
     expires: expiresAt,
   });
 };
 
 export const clearRefreshCookie = (res) => {
-  res.clearCookie(REFRESH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    path: '/api/auth',
-  }); 
+  res.clearCookie(REFRESH_COOKIE_NAME, COOKIE_OPTIONS);
+};
+
+export const setAccessCookie = (res, accessToken) => {
+  const { exp } = jwt.decode(accessToken) || {};
+  if (!Number.isFinite(exp)) {
+    throw new Error('Access token must include an expiration');
+  }
+
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+    ...COOKIE_OPTIONS,
+    maxAge: Math.max(0, exp * 1000 - Date.now()),
+  });
+};
+
+export const clearAccessCookie = (res) => {
+  res.clearCookie(ACCESS_COOKIE_NAME, COOKIE_OPTIONS);
 };
