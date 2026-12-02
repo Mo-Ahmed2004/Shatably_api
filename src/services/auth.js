@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import * as authRepo from '../repositories/auth.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import {
@@ -6,6 +7,9 @@ import {
   hashToken,
 } from '../utils/token.js';
 import { AppError } from '../utils/customError.js';
+import { sendPasswordResetEmail } from '../utils/email.js';
+
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 const issueSession = async (user, ip = null) => {
   const accessToken = signAccessToken({ sub: user.u_id });
@@ -67,5 +71,49 @@ export const logout = async (rawToken) => {
   const stored = await authRepo.findRefreshTokenByHash(hashToken(rawToken));
   if (stored && !stored.revoked_at) {
     await authRepo.revokeRefreshToken(stored.id);
+  }
+};
+
+
+
+export const requestPasswordReset = async (email) => {
+  if (!email) return;
+
+  const user = await authRepo.findUserByEmail(email);
+  if (!user || user.account_status !== 'ACTIVE') return;
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const hashedToken = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+
+  await authRepo.savePasswordResetToken(user.u_id, hashedToken, expiresAt);
+
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const resetUrl = `${clientUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+  await sendPasswordResetEmail({
+    to: user.email,
+    name: user.fname,
+    resetUrl,
+  });
+};
+
+export const resetPassword = async ({ token, password }) => {
+  const tokenHash = hashToken(token);
+  const stored = await authRepo.findPasswordResetTokenByHash(tokenHash);
+
+  if (!stored || stored.used_at || stored.expires_at < new Date()) {
+    throw new AppError('Invalid or expired password reset token', 400);
+  }
+
+  const passwordHash = await hashPassword(password);
+  const updated = await authRepo.completePasswordReset({
+    resetTokenId: stored.id,
+    user_id: stored.user_id,
+    passwordHash,
+  });
+
+  if (!updated) {
+    throw new AppError('Invalid or expired password reset token', 400);
   }
 };

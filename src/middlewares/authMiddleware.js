@@ -14,11 +14,23 @@ export const verifyAuth = (req, res, next) => {
     return next(new AppError('Invalid or expired access token', 401));
   }
 
-  req.user = { u_id: decoded.sub };
+  req.user = {
+    u_id: decoded.sub,
+    role: decoded.role,
+  };
   return next();
 };
 
-// TODO: Complete allowed To logic
-export const allowedTo = (req , res , next) => {
-  
-}
+export const allowedTo = (...allowedRoles) => {
+  return (req, res, next) => {
+    if (!req.user) {
+      return next(new AppError('Authentication required', 401));
+    }
+
+    if (!allowedRoles.includes(req.user.role)) {
+      return next(new AppError('You do not have permission to perform this action', 403));
+    }
+
+    return next();
+  };
+};

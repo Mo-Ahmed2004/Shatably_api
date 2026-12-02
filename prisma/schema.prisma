@@ -95,11 +95,12 @@ model User {
   account_status String
   preferred_lang String?
 
-  admin         Admin?
-  client        Client?
-  provider      Provider?
-  messages      Message[]
-  refreshTokens RefreshToken[]
+  admin               Admin?
+  client              Client?
+  provider            Provider?
+  messages            Message[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
 }
@@ -477,4 +478,18 @@ model RefreshToken {
 
   @@index([user_id])
   @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime  @default(now())
+
+  user User @relation(fields: [user_id], references: [u_id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("password_reset_tokens")
 }

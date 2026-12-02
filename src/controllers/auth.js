@@ -32,4 +32,18 @@ export const logout = async (req, res) => {
   res.status(204).send();
 };
 
-//TODO : add forgot password , signup endpoints
+export const requestPasswordReset = async (req, res) => {
+  await authService.requestPasswordReset(req.body.email);
+  res.status(200).json({
+    status: 'success',
+    message: 'If an account with that email exists, a password reset link has been sent.',
+  });
+};
+
+export const resetPassword = async (req, res) => {
+  await authService.resetPassword(req.body);
+  res.status(200).json({
+    status: 'success',
+    message: 'Password has been reset successfully.',
+  });
+};
