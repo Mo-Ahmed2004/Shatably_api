@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import validate from '../middlewares/validatorMiddleware.js';
 import {
+  clientSignupSchema,
+  providerSignupSchema,
   loginSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
 } from '../validations/authValidator.js';
 import {
+  signupClient,
+  signupProvider,
   login,
   refresh,
   logout,
@@ -15,6 +19,8 @@ import {
 
 const router = Router();
 
+router.post('/signup/client', validate({ body: clientSignupSchema }), signupClient);
+router.post('/signup/provider', validate({ body: providerSignupSchema }), signupProvider);
 router.post('/login', validate({ body: loginSchema }), login);
 router.post('/refresh', refresh);
 router.post('/logout', logout);

@@ -9,6 +9,18 @@ datasource db {
 // ==========================================
 // ENUMS
 // ==========================================
+enum UserStatus {
+  ACTIVE
+  BANNED
+  SUSPENDED
+}
+
+enum ProviderDocStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum JobPostStatus {
   OPEN
   IN_PROGRESS
@@ -92,7 +104,7 @@ model User {
   city           String
   area           String?
   street         String?
-  account_status String
+  status         UserStatus @default(ACTIVE)
   preferred_lang String?
 
   admin               Admin?
@@ -129,7 +141,7 @@ model Client {
 model Provider {
   u_id                 String    @id @db.Uuid
   description          String    @db.Text
-  doc_status           String
+  doc_status           ProviderDocStatus @default(PENDING)
   avg_rating           Decimal?  @db.Decimal(3, 2)
   verified_by_admin_id String?   @db.Uuid
   verified_at          DateTime?

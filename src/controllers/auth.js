@@ -6,6 +6,23 @@ import {
   clearRefreshCookie,
 } from '../utils/token.js';
 
+// Signing up also logs the user in (same cookies as /login)
+const sendSignupResponse = (res, { user, accessToken, rawToken, expiresAt }) => {
+  setAccessCookie(res, accessToken);
+  setRefreshCookie(res, rawToken, expiresAt);
+  res.status(201).json({ status: 'success', data: { user } });
+};
+
+export const signupClient = async (req, res) => {
+  const result = await authService.signupClient(req.body, req.ip);
+  sendSignupResponse(res, result);
+};
+
+export const signupProvider = async (req, res) => {
+  const result = await authService.signupProvider(req.body, req.ip);
+  sendSignupResponse(res, result);
+};
+
 export const login = async (req, res) => {
   const { accessToken, rawToken, expiresAt } = await authService.login(req.body, req.ip);
 

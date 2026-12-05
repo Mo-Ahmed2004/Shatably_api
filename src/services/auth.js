@@ -25,6 +25,87 @@ const issueSession = async (user, ip = null) => {
   return { accessToken, rawToken, expiresAt };
 };
 
+// ==========================================
+// Sign up
+// ==========================================
+const USER_FIELDS = [
+  'fname',
+  'lname',
+  'email',
+  'phone_num',
+  'city',
+  'area',
+  'street',
+  'preferred_lang',
+];
+
+const pick = (obj, keys) =>
+  Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
+
+// Friendly 409 before the insert. The DB unique constraints still guard
+// against races (P2002 -> 409 in the global error handler).
+const assertUserIsNew = async ({ email, phone_num }) => {
+  const existing = await authRepo.findUserByEmailOrPhone(email, phone_num);
+  if (!existing) return;
+
+  if (existing.email === email) {
+    throw new AppError('An account with this email already exists', 409);
+  }
+  throw new AppError('An account with this phone number already exists', 409);
+};
+
+const buildUserData = async (body) => ({
+  ...pick(body, USER_FIELDS),
+  password: await hashPassword(body.password),
+});
+
+export const signupClient = async (body, ip) => {
+  await assertUserIsNew(body);
+
+  const user = await authRepo.createClient(await buildUserData(body));
+  const session = await issueSession(user, ip);
+
+  return { user: { ...user, role: 'client' }, ...session };
+};
+
+export const signupProvider = async (body, ip) => {
+  await assertUserIsNew(body);
+
+  const subtypeFields =
+    body.provider_type === 'worker'
+      ? ['hourly_rate', 'availability', 'experience']
+      : ['name', 'rep_title', 'found_at'];
+
+  const user = await authRepo.createProvider({
+    userData: await buildUserData(body),
+    providerData: { description: body.description },
+    trades: body.trades,
+    subtype: body.provider_type,
+    subtypeData: pick(body, subtypeFields),
+  });
+  const session = await issueSession(user, ip);
+
+  const { provider, ...userFields } = user;
+  const { trades, worker, contractingCompany, ...providerFields } = provider;
+
+  return {
+    user: {
+      ...userFields,
+      role: 'provider',
+      provider: {
+        ...providerFields,
+        provider_type: body.provider_type,
+        trades: trades.map((t) => t.trade),
+        ...(worker ?? contractingCompany),
+      },
+    },
+    ...session,
+  };
+};
+
+// ==========================================
+// Login & sessions
+// ==========================================
 export const login = async ({ email, password }, ip) => {
   const user = await authRepo.findUserByEmail(email);
   if (!user) throw new AppError('Invalid email or password', 401);
@@ -32,7 +113,7 @@ export const login = async ({ email, password }, ip) => {
   const valid = await verifyPassword(user.password, password);
   if (!valid) throw new AppError('Invalid email or password', 401);
 
-  if (user.account_status !== 'ACTIVE') {
+  if (user.status !== 'ACTIVE') {
     throw new AppError('Account is not active', 403);
   }
 
@@ -80,7 +161,7 @@ export const requestPasswordReset = async (email) => {
   if (!email) return;
 
   const user = await authRepo.findUserByEmail(email);
-  if (!user || user.account_status !== 'ACTIVE') return;
+  if (!user || user.status !== 'ACTIVE') return;
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const hashedToken = hashToken(rawToken);

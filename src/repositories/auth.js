@@ -7,6 +7,74 @@ export const findUserByEmail = (email) => {
   });
 };
 
+//Sign up
+export const findUserByEmailOrPhone = (email, phone_num) => {
+  return prisma.user.findFirst({
+    where: { OR: [{ email }, { phone_num }] },
+    select: { email: true, phone_num: true },
+  });
+};
+
+// Fields safe to return to the caller (never the password hash)
+const publicUserSelect = {
+  u_id: true,
+  fname: true,
+  lname: true,
+  email: true,
+  phone_num: true,
+  city: true,
+  area: true,
+  street: true,
+  status: true,
+  preferred_lang: true,
+};
+
+// Nested writes run in a single transaction: users + clients rows
+export const createClient = (userData) => {
+  return prisma.user.create({
+    data: {
+      ...userData,
+      client: { create: {} },
+    },
+    select: publicUserSelect,
+  });
+};
+
+// Nested writes run in a single transaction:
+// users + providers + provider_trades + (workers | contracting_companies)
+export const createProvider = ({ userData, providerData, trades, subtype, subtypeData }) => {
+  const subtypeRelation = subtype === 'worker' ? 'worker' : 'contractingCompany';
+
+  return prisma.user.create({
+    data: {
+      ...userData,
+      provider: {
+        create: {
+          ...providerData,
+          trades: { create: trades.map((trade) => ({ trade })) },
+          [subtypeRelation]: { create: subtypeData },
+        },
+      },
+    },
+    select: {
+      ...publicUserSelect,
+      provider: {
+        select: {
+          description: true,
+          doc_status: true,
+          trades: { select: { trade: true } },
+          worker: {
+            select: { hourly_rate: true, availability: true, experience: true },
+          },
+          contractingCompany: {
+            select: { name: true, rep_title: true, found_at: true },
+          },
+        },
+      },
+    },
+  });
+};
+
 export const createRefreshToken = (data) => {
   return prisma.refreshToken.create({ data });
 };
