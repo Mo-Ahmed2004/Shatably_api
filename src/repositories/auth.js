@@ -7,7 +7,7 @@ export const findUserByEmail = (email) => {
   });
 };
 
-//Sign up
+
 export const findUserByEmailOrPhone = (email, phone_num) => {
   return prisma.user.findFirst({
     where: { OR: [{ email }, { phone_num }] },
@@ -15,7 +15,7 @@ export const findUserByEmailOrPhone = (email, phone_num) => {
   });
 };
 
-// Fields safe to return to the caller (never the password hash)
+
 const publicUserSelect = {
   u_id: true,
   fname: true,
@@ -34,7 +34,7 @@ export const createClient = (userData) => {
   return prisma.user.create({
     data: {
       ...userData,
-      client: { create: {} },
+      client: { create: {} }, //tells Prisma to insert a client also following a user
     },
     select: publicUserSelect,
   });
@@ -82,7 +82,41 @@ export const createRefreshToken = (data) => {
 export const findRefreshTokenByHash = (token_hash) => {
   return prisma.refreshToken.findUnique({
     where: { token_hash },
-    include: { user: true },
+    include: {
+      user: {
+        include: { admin: true, client: true, provider: true },
+      },
+    },
+  });
+};
+
+export const rotateRefreshToken = ({
+  oldTokenId,
+  user_id,
+  newTokenHash,
+  expires_at,
+  ip_address = null,
+}) => {
+  return prisma.$transaction(async (tx) => {
+    const revoked = await tx.refreshToken.updateMany({
+      where: { id: oldTokenId, revoked_at: null },
+      data: { revoked_at: new Date() },
+    });
+
+    if (revoked.count === 0) {
+      return false;
+    }
+
+    await tx.refreshToken.create({
+      data: {
+        user_id,
+        token_hash: newTokenHash,
+        expires_at,
+        ip_address,
+      },
+    });
+
+    return true;
   });
 };
 

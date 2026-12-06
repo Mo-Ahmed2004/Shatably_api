@@ -18,7 +18,8 @@ function handlePrismaKnownError(err) {
   switch (err.code) {
     case "P2002": {
       //Unique
-      const target = err.meta?.target;
+      const target =
+        err.meta?.target ?? err.meta?.driverAdapterError?.cause?.constraint?.fields;
       const fields = Array.isArray(target) ? target.join(", ") : target || "field";
       return new AppError(`Duplicate value: ${fields} already exists`, 409);
     }

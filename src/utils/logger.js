@@ -11,14 +11,22 @@ const logger = pino({
     ? { target: "pino-pretty", options: { colorize: true, translateTime: "HH:MM:ss" } }
     : undefined,
 
-  // Redact sensitive fields from logs automatically
+  // Redact sensitive headers, cookies, tokens, and credentials from logs
   redact: {
     paths: [
       "req.headers.authorization",
       "req.headers.cookie",
+      'res.headers["set-cookie"]',
+      "password",
       "*.password",
+      "token",
       "*.token",
+      "refreshToken",
       "*.refreshToken",
+      "accessToken",
+      "*.accessToken",
+      "resetUrl",
+      "*.resetUrl",
     ],
     censor: "[REDACTED]",
   },

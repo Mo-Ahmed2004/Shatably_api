@@ -32,18 +32,24 @@ export const login = async (req, res) => {
 };
 
 export const refresh = async (req, res) => {
-  const { accessToken, rawToken, expiresAt } = await authService.refreshSession(
-    req.cookies.refreshToken,
-    req.ip
-  );
+  try {
+    const { accessToken, rawToken, expiresAt } = await authService.refreshSession(
+      req.cookies?.refreshToken,
+      req.ip
+    );
 
-  setAccessCookie(res, accessToken);
-  setRefreshCookie(res, rawToken, expiresAt);
-  res.json({ status: 'success' });
+    setAccessCookie(res, accessToken);
+    setRefreshCookie(res, rawToken, expiresAt);
+    res.json({ status: 'success' });
+  } catch (err) {
+    clearAccessCookie(res);
+    clearRefreshCookie(res);
+    throw err;
+  }
 };
 
 export const logout = async (req, res) => {
-  await authService.logout(req.cookies.refreshToken);
+  await authService.logout(req.cookies?.refreshToken);
   clearAccessCookie(res);
   clearRefreshCookie(res);
   res.status(204).send();

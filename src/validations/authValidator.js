@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { trade_types } from '@prisma/client';
 
-// ==========================================
 // Shared field rules
-// ==========================================
 const emailField = z
   .string()
   .trim()
@@ -25,9 +23,8 @@ const requiredText = (label, max = 100) =>
 const optionalText = (label, max = 100) =>
   z.string().trim().max(max, `${label} must be at most ${max} characters`).optional();
 
-// ==========================================
+
 // Login & password reset
-// ==========================================
 export const loginSchema = z.object({
   email: emailField,
   password: z.string().min(1, 'Password is required'),
@@ -42,13 +39,8 @@ export const resetPasswordSchema = z.object({
   password: passwordField,
 });
 
-// ==========================================
 // Sign up
-// ==========================================
 
-// Fields stored on the `users` table, shared by every account type.
-// Unknown keys (e.g. `status`, `u_id`) are stripped by z.object, so a client
-// cannot set them.
 const userFields = {
   fname: requiredText('First name', 50),
   lname: requiredText('Last name', 50),
@@ -66,7 +58,6 @@ const userFields = {
 
 export const clientSignupSchema = z.object(userFields);
 
-// Fields stored on the `providers` table, shared by both provider kinds.
 const providerFields = {
   ...userFields,
   description: requiredText('Description', 2000),
@@ -78,28 +69,41 @@ const providerFields = {
     .refine((list) => new Set(list).size === list.length, 'Trades must not contain duplicates'),
 };
 
-// Worker provider -> `workers` table
 const workerProviderSchema = z.object({
   ...providerFields,
   provider_type: z.literal('worker'),
-  hourly_rate: z.coerce
-    .number({ error: 'Hourly rate must be a number' })
-    .positive('Hourly rate must be greater than 0')
-    .max(99999999.99, 'Hourly rate is too large'), // Decimal(10, 2)
+  hourly_rate: z.preprocess(
+    (val) => {
+      if (typeof val === 'number') return val;
+      if (typeof val === 'string' && val.trim() !== '') return Number(val);
+      return val;
+    },
+    z
+      .number({ error: 'Hourly rate must be a number' })
+      .positive('Hourly rate must be greater than 0')
+      .max(99999999.99, 'Hourly rate is too large')
+  ),
   availability: optionalText('Availability', 200),
   experience: optionalText('Experience', 2000),
 });
 
-// Contracting company provider -> `contracting_companies` table
 const contractingCompanyProviderSchema = z.object({
   ...providerFields,
   provider_type: z.literal('contracting_company'),
   name: requiredText('Company name', 150),
   rep_title: optionalText('Representative title'),
-  found_at: z.coerce
-    .date({ error: 'Foundation date must be a valid date' })
-    .refine((date) => date <= new Date(), 'Foundation date cannot be in the future')
-    .optional(),
+  found_at: z.preprocess(
+    (val) => {
+      if (val === undefined) return undefined;
+      if (val instanceof Date) return val;
+      if (typeof val === 'string' && val.trim() !== '') return new Date(val);
+      return Number.NaN;
+    },
+    z
+      .date({ error: 'Foundation date must be a valid date' })
+      .refine((date) => date <= new Date(), 'Foundation date cannot be in the future')
+      .optional()
+  ),
 });
 
 export const providerSignupSchema = z.discriminatedUnion(
