@@ -1,0 +1,53 @@
+import nodemailer from 'nodemailer';
+import logger from './logger.js';
+import { AppError } from './customError.js';
+
+export const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT) || 587,
+  secure: Number(process.env.SMTP_PORT) === 465,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
+
+export const sendPasswordResetEmail = async ({ to, name, resetUrl }) => {
+  const from = process.env.MAIL_FROM || process.env.SMTP_USER;
+  if (!from) {
+    throw new AppError('Email sender is not configured on the server', 500);
+  }
+
+  try {
+    await transporter.sendMail({
+      from,
+      to,
+      subject: 'Reset your Shatably password',
+      text: [
+        `Hi ${name || 'there'},`,
+        '',
+        'We received a request to reset your Shatably password.',
+        `Reset your password using this link (valid for 15 minutes): ${resetUrl}`,
+        '',
+        'If you did not request this, you can safely ignore this email.',
+      ].join('\n'),
+      html: `
+        <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #222;">
+          <p>Hi ${name || 'there'},</p>
+          <p>We received a request to reset your Shatably password.</p>
+          <p>
+            <a href="${resetUrl}" style="display:inline-block;padding:10px 18px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;">
+              Reset Password
+            </a>
+          </p>
+          <p>Or copy and paste this link into your browser (valid for 15 minutes):</p>
+          <p><a href="${resetUrl}">${resetUrl}</a></p>
+          <p>If you did not request this, you can safely ignore this email.</p>
+        </div>
+      `,
+    });
+  } catch (err) {
+    logger.error({ err, to }, 'Failed to send password reset email');
+    throw new AppError('Failed to send password reset email. Please try again later.', 500);
+  }
+};

@@ -1,30 +1,44 @@
 import express from 'express';
 import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
+import cookieParser from 'cookie-parser';
 
 import logger from './utils/logger.js';
 import { AppError } from './utils/customError.js';
 import errorHandler from './middlewares/errorHandlingMiddleware.js';
 import openApiSpecification from './config/Swagger.js';
+import authRouter from './routes/auth.js';
 
-// ─── Initialise Express ───────────────────────────────────────────────────────
+//Initialise Express
 const app = express();
 
-// ─── Global Middleware ────────────────────────────────────────────────────────
-app.use(pinoHttp({ logger }));
+//Global Middlewares
+app.use(
+  pinoHttp({
+    logger,
+    customLogLevel(req, res, err) {
+      if (res.statusCode >= 500 || err) return 'error';
+      if (res.statusCode >= 400) return 'warn';
+      return 'info';
+    },
+  })
+);
 app.use(express.json());
+app.use(cookieParser());
 
-// ─── Swagger UI ───────────────────────────────────────────────────────────────
+//Swagger UI
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
 
-// ─── Routes ───────────────────────────────────────────────────────────────────
+//Routes 
+app.use('/api/v1/auth', authRouter);
 
-// ─── 404 Catch-All ────────────────────────────────────────────────────────────
+
+//Catch-All
 app.use((req, res, next) => {
   next(new AppError(`Cannot find ${req.originalUrl} on this server!`, 404));
 });
 
-// ─── Global Error Handler
+//Global Error Handler
 app.use(errorHandler);
 
 export default app;

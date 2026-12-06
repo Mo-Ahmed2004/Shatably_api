@@ -1,9 +1,7 @@
-// ─── Global Error Handler ─────────────────────────────────────────────────────
 import { ZodError } from "zod";
 import { AppError, ValidationError } from "../utils/customError.js";
 
-// ─── Third-Party Error Normalizers ────────────────────────────────────────────
-
+//Errors coming From zod
 function handleZodError(err) {
   if (!(err instanceof ZodError)) return null;
   const fieldErrors = err.issues.map((issue) => ({
@@ -13,39 +11,40 @@ function handleZodError(err) {
   return new ValidationError(fieldErrors);
 }
 
+//Prisma7 errors
 function handlePrismaKnownError(err) {
-  // Prisma 7 known request errors have err.code like "P2002", "P2025", etc.
   if (err.constructor?.name !== "PrismaClientKnownRequestError") return null;
 
   switch (err.code) {
     case "P2002": {
-      // Unique constraint violation
-      const target = err.meta?.target;
+      //Unique
+      const target =
+        err.meta?.target ?? err.meta?.driverAdapterError?.cause?.constraint?.fields;
       const fields = Array.isArray(target) ? target.join(", ") : target || "field";
       return new AppError(`Duplicate value: ${fields} already exists`, 409);
     }
     case "P2003":
-      // Foreign key constraint violation
+      // Foreignkey 
       return new AppError("Referenced record does not exist", 400);
     case "P2025":
-      // Record not found (update/delete on missing row)
+      //Record not found
       return new AppError("Record not found", 404);
     default:
-      return null; // let it fall through as a 500
+      return null;
   }
 }
-
 function handlePrismaValidationError(err) {
   if (err.constructor?.name !== "PrismaClientValidationError") return null;
   return new AppError("Invalid database query — check your data types", 400);
 }
 
+//Invalid Parsed json
 function handleJSONSyntaxError(err) {
   if (err.type !== "entity.parse.failed") return null;
   return new AppError("Malformed JSON in request body", 400);
 }
 
-// Add more normalizers here (JWT, bcrypt, etc.) as the project grows.
+
 const normalizers = [
   handleZodError,
   handlePrismaKnownError,
@@ -53,8 +52,7 @@ const normalizers = [
   handleJSONSyntaxError,
 ];
 
-// ─── Response Helpers ─────────────────────────────────────────────────────────
-
+//Response Helpers(Dev/Prod)
 function sendDev(err, res) {
   const body = {
     status: err.status || "error",
@@ -64,7 +62,6 @@ function sendDev(err, res) {
   if (err instanceof ValidationError) body.errors = err.fieldErrors;
   return res.status(err.statusCode || 500).json(body);
 }
-
 function sendProd(err, res) {
   // Operational errors: safe to show the message to the client
   if (err.isOperational) {
@@ -83,19 +80,17 @@ function sendProd(err, res) {
   });
 }
 
-// ─── Main Handler ─────────────────────────────────────────────────────────────
+//Main Handler
 const globalError = (err, req, res, next) => {
-  // If headers were already sent, delegate to Express's default handler
   if (res.headersSent) {
     return next(err);
   }
 
-  // Ensure non-Error throws (e.g. throw "boom") are wrapped safely
+  // Ensure non-Error throws
   if (!(err instanceof Error)) {
     err = new Error(typeof err === "string" ? err : "Unknown error");
   }
 
-  // 1. Try to normalise the error into an AppError
   for (const normalise of normalizers) {
     const converted = normalise(err);
     if (converted) {
@@ -104,11 +99,11 @@ const globalError = (err, req, res, next) => {
     }
   }
 
-  // 2. Default statusCode / status if still raw
+  // Default statusCode
   err.statusCode = err.statusCode || 500;
   err.status = err.status || "error";
 
-  // 3. Log — pino-http attaches req.log; fall back to console in edge cases
+  //Log — pino-http attaches req.log
   const log = req.log || console;
   if (err.isOperational && err.statusCode < 500) {
     log.warn({ err, statusCode: err.statusCode }, err.message);

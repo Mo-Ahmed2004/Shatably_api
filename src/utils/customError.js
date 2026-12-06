@@ -1,8 +1,7 @@
-// ─── Base Application Error ───────────────────────────────────────────────────
 class AppError extends Error {
   /**
-   * @param {string}  message    — human-readable description
-   * @param {number}  statusCode — HTTP status (default 500)
+   * @param {string}  message
+   * @param {number}  statusCode 
    */
   constructor(message, statusCode = 500) {
     super(message);
@@ -10,13 +9,11 @@ class AppError extends Error {
     this.statusCode = statusCode;
     this.status = statusCode >= 400 && statusCode <= 499 ? "fail" : "error";
     this.isOperational = true;
-
-    // Capture a clean stack trace (omits the constructor frame)
     Error.captureStackTrace(this, this.constructor);
   }
 }
 
-// ─── Validation Error ─────────────────────────────────────────────────────────
+//Validation Error 
 class ValidationError extends AppError {
   /**
    * @param {Array<{ field: string, message: string }>} fieldErrors
@@ -27,7 +24,7 @@ class ValidationError extends AppError {
   }
 }
 
-// ─── Not-Found Error ──────────────────────────────────────────────────────────
+//Not-Found Error
 class NotFoundError extends AppError {
   /**
    * @param {string} resource — e.g. "User", "Post"
@@ -37,5 +34,5 @@ class NotFoundError extends AppError {
   }
 }
 
-export { AppError, ValidationError, NotFoundError };
+export { AppError, ValidationError, NotFoundError};
 export default AppError;
