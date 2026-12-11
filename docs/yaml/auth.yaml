@@ -1,0 +1,684 @@
+tags:
+  - name: Auth
+    description: Client and provider registration, HttpOnly cookie sessions, and password reset
+
+paths:
+  /api/v1/auth/signup/client:
+    post:
+      tags: [Auth]
+      summary: Register a new client account
+      description: Creates a user + client record in a single transaction and issues accessToken and refreshToken HttpOnly cookies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientSignupRequest'
+      responses:
+        '201':
+          description: Client registered and logged in
+          headers:
+            Set-Cookie:
+              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientSignupResponse'
+        '400':
+          description: Validation failed or malformed JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '409':
+          description: Email or phone number is already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicateEmail:
+                  value:
+                    status: fail
+                    message: An account with this email already exists
+                duplicatePhone:
+                  value:
+                    status: fail
+                    message: An account with this phone number already exists
+
+  /api/v1/auth/signup/provider:
+    post:
+      tags: [Auth]
+      summary: Register a new provider account (worker or contracting company)
+      description: Creates user, provider (doc_status=PENDING), trades, and subtype rows in a single transaction and issues session cookies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/WorkerProviderSignupRequest'
+                - $ref: '#/components/schemas/CompanyProviderSignupRequest'
+              discriminator:
+                propertyName: provider_type
+                mapping:
+                  worker: '#/components/schemas/WorkerProviderSignupRequest'
+                  contracting_company: '#/components/schemas/CompanyProviderSignupRequest'
+            examples:
+              worker:
+                summary: Independent worker signup
+                value:
+                  provider_type: worker
+                  fname: Mona
+                  lname: Hassan
+                  email: mona@example.com
+                  phone_num: '01198765432'
+                  password: secret123
+                  city: Giza
+                  description: Electrician with 10 years of experience in residential projects.
+                  trades: [ELECTRICAL, SMART_HOME]
+                  hourly_rate: 150
+                  availability: Weekdays 9am-5pm
+              contracting_company:
+                summary: Contracting company signup
+                value:
+                  provider_type: contracting_company
+                  fname: Omar
+                  lname: Saeed
+                  email: omar@buildco.com
+                  phone_num: '01234567890'
+                  password: secret123
+                  city: Alexandria
+                  description: Full finishing and renovation company.
+                  trades: [PAINTING, TILING, PLUMBING]
+                  name: BuildCo Contracting
+                  rep_title: Managing Director
+                  found_at: '2015-03-01'
+      responses:
+        '201':
+          description: Provider registered and logged in
+          headers:
+            Set-Cookie:
+              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSignupResponse'
+        '400':
+          description: Validation failed or malformed JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '409':
+          description: Email or phone number is already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with email and password
+      description: Verifies credentials against Argon2id hash and sets HttpOnly accessToken and refreshToken cookies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login succeeded and session cookies set
+          headers:
+            Set-Cookie:
+              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessStatusResponse'
+        '400':
+          description: Validation failed or malformed JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Invalid email or password
+        '403':
+          description: Account is inactive (BANNED/SUSPENDED) or has no assigned role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Account is not active
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token and issue new session cookies
+      description: Reads the refreshToken HttpOnly cookie, verifies it, rotates it atomically, and detects token reuse (revoking all sessions on replay). Clears cookies on error.
+      security:
+        - refreshCookieAuth: []
+      responses:
+        '200':
+          description: Session refreshed and cookies rotated
+          headers:
+            Set-Cookie:
+              description: Rotated HttpOnly accessToken and refreshToken cookies
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessStatusResponse'
+        '401':
+          description: Refresh token missing, invalid, expired, or reused (cookies cleared)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missing:
+                  value:
+                    status: fail
+                    message: Refresh token missing
+                expired:
+                  value:
+                    status: fail
+                    message: Refresh token expired
+                reused:
+                  value:
+                    status: fail
+                    message: Refresh token reuse detected — please log in again
+        '403':
+          description: Account is inactive or has no assigned role (cookies cleared)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current refresh token and clear session cookies
+      description: Marks the current refreshToken as revoked in PostgreSQL (if present) and clears both accessToken and refreshToken cookies.
+      security:
+        - refreshCookieAuth: []
+        - {}
+      responses:
+        '204':
+          description: Logged out successfully and session cookies cleared
+          headers:
+            Set-Cookie:
+              description: Clears accessToken and refreshToken cookies
+              schema:
+                type: string
+
+  /api/v1/auth/request-password-reset:
+    post:
+      tags: [Auth]
+      summary: Request a password reset email
+      description: Always returns 200 for valid email formats to prevent account enumeration. Active accounts receive a single-use reset link valid for 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestPasswordResetRequest'
+      responses:
+        '200':
+          description: Generic confirmation message returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                status: success
+                message: If an account with that email exists, a password reset link has been sent.
+        '400':
+          description: Validation failed or malformed JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '500':
+          description: SMTP configuration missing or email delivery failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password using emailed token
+      description: Validates the one-time token, updates the password hash, marks the token used, and revokes all active refresh tokens for the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset completed and existing sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                status: success
+                message: Password has been reset successfully.
+        '400':
+          description: Validation failed or invalid/expired/used reset token
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidToken:
+                  value:
+                    status: fail
+                    message: Invalid or expired password reset token
+                validationError:
+                  value:
+                    status: fail
+                    message: Validation failed
+                    errors:
+                      - field: password
+                        message: Password must be at least 8 characters
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: accessToken
+      description: Short-lived JWT access token stored in an HttpOnly cookie
+    refreshCookieAuth:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+      description: Long-lived opaque refresh token stored in an HttpOnly cookie (path=/api/v1)
+
+  schemas:
+    UserStatus:
+      type: string
+      enum: [ACTIVE, BANNED, SUSPENDED]
+
+    ProviderDocStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED]
+
+    TradeType:
+      type: string
+      enum:
+        - PLUMBING
+        - ELECTRICAL
+        - PAINTING
+        - CARPENTRY
+        - TILING
+        - MARBLE_GRANITE
+        - PLASTERING
+        - GYPSUM_BOARD
+        - ALUMETAL
+        - HVAC
+        - FLOORING
+        - GLASS_MIRRORS
+        - IRONWORK
+        - INTERIOR_DESIGN
+        - LANDSCAPING
+        - SMART_HOME
+
+    BaseUserSignup:
+      type: object
+      required: [fname, lname, email, phone_num, password, city]
+      properties:
+        fname:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Ahmed
+        lname:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Ali
+        email:
+          type: string
+          format: email
+          example: ahmed@example.com
+        phone_num:
+          type: string
+          pattern: '^\+?[0-9]{8,15}$'
+          example: '01012345678'
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: secret123
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Cairo
+        area:
+          type: string
+          maxLength: 100
+          example: Nasr City
+        street:
+          type: string
+          maxLength: 200
+          example: Abbas El Akkad St
+        preferred_lang:
+          type: string
+          maxLength: 10
+          example: en
+
+    ClientSignupRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseUserSignup'
+
+    BaseProviderSignup:
+      allOf:
+        - $ref: '#/components/schemas/BaseUserSignup'
+        - type: object
+          required: [description, trades]
+          properties:
+            description:
+              type: string
+              minLength: 1
+              maxLength: 2000
+              example: Experienced residential contractor
+            trades:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                $ref: '#/components/schemas/TradeType'
+
+    WorkerProviderSignupRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseProviderSignup'
+        - type: object
+          required: [provider_type, hourly_rate]
+          properties:
+            provider_type:
+              type: string
+              enum: [worker]
+              example: worker
+            hourly_rate:
+              type: number
+              minimum: 0
+              exclusiveMinimum: true
+              maximum: 99999999.99
+              example: 150
+            availability:
+              type: string
+              maxLength: 200
+              example: Weekdays 9am-5pm
+            experience:
+              type: string
+              maxLength: 2000
+              example: 10 years in residential wiring
+
+    CompanyProviderSignupRequest:
+      allOf:
+        - $ref: '#/components/schemas/BaseProviderSignup'
+        - type: object
+          required: [provider_type, name]
+          properties:
+            provider_type:
+              type: string
+              enum: [contracting_company]
+              example: contracting_company
+            name:
+              type: string
+              minLength: 1
+              maxLength: 150
+              example: BuildCo Contracting
+            rep_title:
+              type: string
+              maxLength: 100
+              example: Managing Director
+            found_at:
+              type: string
+              format: date
+              description: Foundation date (must not be in the future)
+              example: '2015-03-01'
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ahmed@example.com
+        password:
+          type: string
+          format: password
+          minLength: 1
+          example: secret123
+
+    RequestPasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          example: ahmed@example.com
+
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          example: 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: newSecret123
+
+    PublicUser:
+      type: object
+      required: [u_id, fname, lname, email, phone_num, city, status]
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        fname:
+          type: string
+          example: Ahmed
+        lname:
+          type: string
+          example: Ali
+        email:
+          type: string
+          format: email
+          example: ahmed@example.com
+        phone_num:
+          type: string
+          example: '01012345678'
+        city:
+          type: string
+          example: Cairo
+        area:
+          type: string
+          nullable: true
+          example: Nasr City
+        street:
+          type: string
+          nullable: true
+          example: null
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        preferred_lang:
+          type: string
+          nullable: true
+          example: en
+
+    ClientUser:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          required: [role]
+          properties:
+            role:
+              type: string
+              enum: [client]
+              example: client
+
+    ProviderProfile:
+      type: object
+      required: [description, doc_status, provider_type, trades]
+      properties:
+        description:
+          type: string
+        doc_status:
+          $ref: '#/components/schemas/ProviderDocStatus'
+        provider_type:
+          type: string
+          enum: [worker, contracting_company]
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/TradeType'
+        hourly_rate:
+          type: string
+          description: Present when provider_type=worker (Prisma Decimal serialized as string)
+          example: '150'
+        availability:
+          type: string
+          nullable: true
+        experience:
+          type: string
+          nullable: true
+        name:
+          type: string
+          description: Present when provider_type=contracting_company
+        rep_title:
+          type: string
+          nullable: true
+        found_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ProviderUser:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          required: [role, provider]
+          properties:
+            role:
+              type: string
+              enum: [provider]
+              example: provider
+            provider:
+              $ref: '#/components/schemas/ProviderProfile'
+
+    ClientSignupResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [user]
+          properties:
+            user:
+              $ref: '#/components/schemas/ClientUser'
+
+    ProviderSignupResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [user]
+          properties:
+            user:
+              $ref: '#/components/schemas/ProviderUser'
+
+    SuccessStatusResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: success
+
+    MessageResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          example: success
+        message:
+          type: string
+
+    ValidationError:
+      type: object
+      required: [status, message, errors]
+      properties:
+        status:
+          type: string
+          example: fail
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                example: email
+              message:
+                type: string
+                example: Please provide a valid email address
+
+    ErrorResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          example: fail
+        message:
+          type: string
+          example: Invalid email or password

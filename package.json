@@ -8,8 +8,13 @@
     "test": "tests"
   },
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "nodemon --exec \"node --env-file-if-exists=.env\" src/server.js",
+    "test": "npm run test:unit",
+    "test:unit": "node --experimental-test-module-mocks --test \"tests/unit/**/*.test.js\"",
+    "test:integration": "node --env-file-if-exists=.env.test --test \"tests/integration/**/*.test.js\"",
+    "test:watch": "node --experimental-test-module-mocks --test --watch \"tests/unit/**/*.test.js\"",
+    "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --test \"tests/unit/**/*.test.js\"",
     "prisma:generate": "npx prisma generate",
     "prisma:migrate": "npx prisma migrate dev",
     "prisma:deploy": "npx prisma migrate deploy",

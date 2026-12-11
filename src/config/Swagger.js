@@ -1,6 +1,8 @@
 import swaggerJsdoc from 'swagger-jsdoc';
 
-const options = {
+const serverUrl = process.env.SERVER_URL || `http://localhost:${Number(process.env.PORT) || 3000}`;
+
+export const swaggerOptions = {
   definition: {
     openapi: '3.0.0',
     info: {
@@ -8,11 +10,12 @@ const options = {
       version: '1.0.0',
       description: 'HTTP API for the Shatably backend.',
     },
-    servers: [{ url: 'http://localhost:3000' }],
+    servers: [{ url: serverUrl }],
   },
   apis: ['./docs/yaml/**/*.yaml'],
+  failOnErrors: true,
 };
 
-const openApiSpecification = swaggerJsdoc(options);
+const openApiSpecification = swaggerJsdoc(swaggerOptions);
 
 export default openApiSpecification;

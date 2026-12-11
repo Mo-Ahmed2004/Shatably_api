@@ -26,7 +26,8 @@ app.use(
 app.use(express.json());
 app.use(cookieParser());
 
-//Swagger UI
+//Swagger UI & OpenAPI JSON
+app.get('/api-docs.json', (req, res) => res.json(openApiSpecification));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
 
 //Routes 
