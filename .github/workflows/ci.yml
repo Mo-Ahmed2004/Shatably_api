@@ -1,0 +1,197 @@
+name: Backend CI (Tests & Swagger)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-swagger:
+    name: Unit Tests & Swagger Validation
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_ENV: test
+      LOG_LEVEL: silent
+      JWT_ACCESS_SECRET: ci-test-access-secret-minimum-32-chars
+      JWT_ACCESS_EXPIRES_IN: 15m
+      REFRESH_TOKEN_EXPIRES_DAYS: 7
+      RESET_TOKEN_EXPIRES_MINUTES: 15
+      COOKIE_SAME_SITE: strict
+      # Required by prisma7.config.ts during `prisma generate`
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/shatably_test
+      DATABASE_URL_POOLED: postgresql://postgres:postgres@localhost:5432/shatably_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npm run prisma:generate
+
+      - name: Export documented Swagger endpoints
+        run: node .github/scripts/export-swagger-endpoints.mjs "${{ runner.temp }}/ci-reports/endpoints.json"
+
+      - name: Run unit tests & Swagger validation
+        run: |
+          mkdir -p "${{ runner.temp }}/ci-reports"
+          node --experimental-test-module-mocks --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="${{ runner.temp }}/ci-reports/unit-results.xml" \
+            "tests/unit/**/*.test.js"
+
+      - name: Upload unit & Swagger report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-report
+          path: ${{ runner.temp }}/ci-reports/
+          if-no-files-found: ignore
+
+  integration:
+    name: Integration Tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    needs: unit-and-swagger
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shatably_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d shatably_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      NODE_ENV: test
+      LOG_LEVEL: silent
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/shatably_test
+      DATABASE_URL_POOLED: postgresql://postgres:postgres@localhost:5432/shatably_test
+      JWT_ACCESS_SECRET: ci-test-access-secret-minimum-32-chars
+      JWT_ACCESS_EXPIRES_IN: 15m
+      REFRESH_TOKEN_EXPIRES_DAYS: 7
+      RESET_TOKEN_EXPIRES_MINUTES: 15
+      COOKIE_SAME_SITE: strict
+      CLIENT_URL: http://localhost:5173
+      MAIL_FROM: Shatably <no-reply@shatably.com>
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npm run prisma:generate
+
+      - name: Apply Prisma migrations to test DB
+        run: npm run prisma:deploy
+
+      - name: Run HTTP + PostgreSQL integration tests
+        run: |
+          mkdir -p "${{ runner.temp }}/ci-reports"
+          node --env-file-if-exists=.env.test --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="${{ runner.temp }}/ci-reports/integration-results.xml" \
+            "tests/integration/**/*.test.js"
+
+      - name: Upload integration report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-report
+          path: ${{ runner.temp }}/ci-reports/
+          if-no-files-found: ignore
+
+  pr-summary:
+    name: Publish CI & Endpoint Summary
+    runs-on: ubuntu-latest
+    needs: [unit-and-swagger, integration]
+    if: always()
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download CI reports
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/ci-reports
+          merge-multiple: true
+
+      - name: Build Markdown summary
+        env:
+          UNIT_JOB_RESULT: ${{ needs.unit-and-swagger.result }}
+          INTEGRATION_JOB_RESULT: ${{ needs.integration.result }}
+        run: |
+          node .github/scripts/build-ci-summary.mjs \
+            "${{ runner.temp }}/ci-reports/unit-results.xml" \
+            "${{ runner.temp }}/ci-reports/integration-results.xml" \
+            "${{ runner.temp }}/ci-reports/endpoints.json" \
+            "${{ runner.temp }}/ci-reports/summary.md"
+
+      - name: Update PR description with endpoints & test summary
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs');
+            const summaryBlock = fs.readFileSync(`${process.env.RUNNER_TEMP}/ci-reports/summary.md`, 'utf8').trim();
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+            });
+
+            const existingBody = pr.body || '';
+            const markerRegex = /<!-- ci-summary:start -->[\s\S]*?<!-- ci-summary:end -->/;
+            const updatedBody = markerRegex.test(existingBody)
+              ? existingBody.replace(markerRegex, summaryBlock)
+              : existingBody.trim()
+                ? `${existingBody.trim()}\n\n---\n\n${summaryBlock}`
+                : summaryBlock;
+
+            if (updatedBody !== existingBody) {
+              await github.rest.pulls.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.issue.number,
+                body: updatedBody,
+              });
+            }

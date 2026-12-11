@@ -12,7 +12,12 @@ export const transporter = nodemailer.createTransport({
   },
 });
 
-export const sendPasswordResetEmail = async ({ to, name, resetUrl }) => {
+export const sendPasswordResetEmail = async ({
+  to,
+  name,
+  resetUrl,
+  expiresInMinutes = Number(process.env.RESET_TOKEN_EXPIRES_MINUTES) || 15,
+}) => {
   const from = process.env.MAIL_FROM || process.env.SMTP_USER;
   if (!from) {
     throw new AppError('Email sender is not configured on the server', 500);
@@ -27,7 +32,7 @@ export const sendPasswordResetEmail = async ({ to, name, resetUrl }) => {
         `Hi ${name || 'there'},`,
         '',
         'We received a request to reset your Shatably password.',
-        `Reset your password using this link (valid for 15 minutes): ${resetUrl}`,
+        `Reset your password using this link (valid for ${expiresInMinutes} minutes): ${resetUrl}`,
         '',
         'If you did not request this, you can safely ignore this email.',
       ].join('\n'),
@@ -40,7 +45,7 @@ export const sendPasswordResetEmail = async ({ to, name, resetUrl }) => {
               Reset Password
             </a>
           </p>
-          <p>Or copy and paste this link into your browser (valid for 15 minutes):</p>
+          <p>Or copy and paste this link into your browser (valid for ${expiresInMinutes} minutes):</p>
           <p><a href="${resetUrl}">${resetUrl}</a></p>
           <p>If you did not request this, you can safely ignore this email.</p>
         </div>

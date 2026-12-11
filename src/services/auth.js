@@ -12,7 +12,7 @@ import logger from '../utils/logger.js';
 
 const authLogger = logger.child({ layer: 'service', module: 'auth' });
 
-const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const getResetTokenTtlMinutes = () => Number(process.env.RESET_TOKEN_EXPIRES_MINUTES) || 15;
 
 const resolveUserRole = (user) => {
   if (user.role) return user.role;
@@ -230,9 +230,10 @@ export const requestPasswordReset = async (email) => {
     return;
   }
 
+  const resetTokenTtlMinutes = getResetTokenTtlMinutes();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const hashedToken = hashToken(rawToken);
-  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
+  const expiresAt = new Date(Date.now() + resetTokenTtlMinutes * 60 * 1000);
 
   await authRepo.savePasswordResetToken(user.u_id, hashedToken, expiresAt);
 
@@ -243,6 +244,7 @@ export const requestPasswordReset = async (email) => {
     to: user.email,
     name: user.fname,
     resetUrl,
+    expiresInMinutes: resetTokenTtlMinutes,
   });
 
   authLogger.info({ userId: user.u_id }, 'Password reset email sent');

@@ -3,12 +3,12 @@ import jwt from 'jsonwebtoken';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const ACCESS_COOKIE_NAME = 'accessToken';
-const COOKIE_OPTIONS = {
+const getCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: 'strict',
+  sameSite: process.env.COOKIE_SAME_SITE || 'strict',
   path: '/api/v1',
-};
+});
 
 export const signAccessToken = (payload) => {
   return jwt.sign(payload, process.env.JWT_ACCESS_SECRET, {
@@ -35,13 +35,13 @@ export const generateRefreshToken = () => {
 
 export const setRefreshCookie = (res, rawToken, expiresAt) => {
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
-    ...COOKIE_OPTIONS,
+    ...getCookieOptions(),
     expires: expiresAt,
   });
 };
 
 export const clearRefreshCookie = (res) => {
-  res.clearCookie(REFRESH_COOKIE_NAME, COOKIE_OPTIONS);
+  res.clearCookie(REFRESH_COOKIE_NAME, getCookieOptions());
 };
 
 export const setAccessCookie = (res, accessToken) => {
@@ -51,11 +51,11 @@ export const setAccessCookie = (res, accessToken) => {
   }
 
   res.cookie(ACCESS_COOKIE_NAME, accessToken, {
-    ...COOKIE_OPTIONS,
+    ...getCookieOptions(),
     maxAge: Math.max(0, exp * 1000 - Date.now()),
   });
 };
 
 export const clearAccessCookie = (res) => {
-  res.clearCookie(ACCESS_COOKIE_NAME, COOKIE_OPTIONS);
+  res.clearCookie(ACCESS_COOKIE_NAME, getCookieOptions());
 };
