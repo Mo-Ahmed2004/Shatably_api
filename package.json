@@ -15,6 +15,7 @@
     "test:integration": "node --env-file-if-exists=.env.test --test \"tests/integration/**/*.test.js\"",
     "test:watch": "node --experimental-test-module-mocks --test --watch \"tests/unit/**/*.test.js\"",
     "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --test \"tests/unit/**/*.test.js\"",
+    "docs:build": "node .github/scripts/build-swagger-pages.mjs dist/docs",
     "prisma:generate": "npx prisma generate",
     "prisma:migrate": "npx prisma migrate dev",
     "prisma:deploy": "npx prisma migrate deploy",
