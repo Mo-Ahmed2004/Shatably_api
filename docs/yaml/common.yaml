@@ -1,0 +1,98 @@
+components:
+  schemas:
+    PageMeta:
+      type: object
+      required: [page, limit, total, pages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 42
+        pages:
+          type: integer
+          minimum: 0
+          example: 3
+
+    StatusChangeRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          description: Target status value (enum depends on the resource)
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional reason for the status change
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: 1-based page number
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    Limit:
+      name: limit
+      in: query
+      description: Maximum number of items per page
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: Authentication required or access token invalid/expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: fail
+            message: Authentication required
+
+    Forbidden:
+      description: Authenticated user does not have permission to perform this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: fail
+            message: You do not have permission to perform this action
+
+    NotFound:
+      description: Resource not found or not visible to the current viewer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: fail
+            message: Resource not found
+
+    Conflict:
+      description: Conflict with current resource state or duplicate value
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: fail
+            message: Conflict with current resource state
