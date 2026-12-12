@@ -26,7 +26,7 @@ after(async () => {
 });
 
 describe('Swagger / OpenAPI documentation', () => {
-  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all 7 auth routes', () => {
+  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all 8 auth routes', () => {
     const spec = swaggerJsdoc({ ...swaggerOptions, failOnErrors: true });
 
     assert.equal(spec.openapi, '3.0.0');
@@ -41,6 +41,7 @@ describe('Swagger / OpenAPI documentation', () => {
       '/api/v1/auth/logout',
       '/api/v1/auth/request-password-reset',
       '/api/v1/auth/reset-password',
+      '/api/v1/auth/change-password',
     ];
 
     for (const path of expectedAuthPaths) {

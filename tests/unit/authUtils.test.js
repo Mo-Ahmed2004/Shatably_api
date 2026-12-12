@@ -94,6 +94,7 @@ describe('auth security utils', () => {
       assert.ok(res.cookies[0].options.maxAge > 0);
 
       assert.equal(res.cookies[1].name, 'refreshToken');
+      assert.equal(res.cookies[1].options.path, '/api/v1/auth');
       assert.equal(res.cookies[1].options.expires, expiresAt);
 
       assert.deepEqual(
@@ -102,6 +103,8 @@ describe('auth security utils', () => {
       );
       assert.equal(res.cleared[0].options.path, '/api/v1');
       assert.equal(res.cleared[0].options.sameSite, 'lax');
+      assert.equal(res.cleared[1].options.path, '/api/v1/auth');
+      assert.equal(res.cleared[1].options.sameSite, 'lax');
     });
 
     it('throws in setAccessCookie if decoded token lacks exp', () => {

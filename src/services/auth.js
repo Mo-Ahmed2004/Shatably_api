@@ -22,28 +22,8 @@ const resolveUserRole = (user) => {
   return null;
 };
 
-const issueSession = async (user, ip = null, explicitRole = null) => {
-  const role = explicitRole ?? resolveUserRole(user);
-  if (!role) {
-    throw new AppError('User account has no assigned role', 403);
-  }
 
-  const accessToken = signAccessToken({ sub: user.u_id, role });
-  const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
-
-  await authRepo.createRefreshToken({
-    user_id: user.u_id,
-    token_hash: tokenHash,
-    expires_at: expiresAt,
-    ip_address: ip,
-  });
-
-  return { accessToken, rawToken, expiresAt, role };
-};
-
-// ==========================================
 // Sign up
-// ==========================================
 const USER_FIELDS = [
   'fname',
   'lname',
@@ -124,9 +104,8 @@ export const signupProvider = async (body, ip) => {
   };
 };
 
-// ==========================================
+
 // Login & sessions
-// ==========================================
 export const login = async ({ email, password }, ip) => {
   const user = await authRepo.findUserByEmail(email);
   if (!user) {
@@ -148,6 +127,25 @@ export const login = async ({ email, password }, ip) => {
   const session = await issueSession(user, ip);
   authLogger.info({ userId: user.u_id, role: session.role }, 'User logged in');
   return session;
+};
+
+const issueSession = async (user, ip = null, explicitRole = null) => {
+  const role = explicitRole ?? resolveUserRole(user);
+  if (!role) {
+    throw new AppError('User account has no assigned role', 403);
+  }
+
+  const accessToken = signAccessToken({ sub: user.u_id, role });
+  const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
+
+  await authRepo.createRefreshToken({
+    user_id: user.u_id,
+    token_hash: tokenHash,
+    expires_at: expiresAt,
+    ip_address: ip,
+  });
+
+  return { accessToken, rawToken, expiresAt, role };
 };
 
 export const refreshSession = async (rawToken, ip) => {
@@ -218,9 +216,8 @@ export const logout = async (rawToken) => {
   }
 };
 
-// ==========================================
+
 // Password reset
-// ==========================================
 export const requestPasswordReset = async (email) => {
   if (!email) return;
 
@@ -259,6 +256,14 @@ export const resetPassword = async ({ token, password }) => {
     throw new AppError('Invalid or expired password reset token', 400);
   }
 
+  if (stored.user?.status !== 'ACTIVE') {
+    authLogger.warn(
+      { userId: stored.user_id, status: stored.user?.status },
+      'Password reset blocked for inactive account'
+    );
+    throw new AppError('Account is not active', 403);
+  }
+
   const passwordHash = await hashPassword(password);
   const updated = await authRepo.completePasswordReset({
     resetTokenId: stored.id,
@@ -271,4 +276,37 @@ export const resetPassword = async ({ token, password }) => {
   }
 
   authLogger.info({ userId: stored.user_id }, 'Password reset completed and sessions revoked');
+};
+
+export const changePassword = async (userId, { oldPassword, newPassword }) => {
+  const user = await authRepo.findUserById(userId);
+  if (!user) {
+    authLogger.warn({ userId }, 'Password change failed: user not found');
+    throw new AppError('User account not found', 404);
+  }
+
+  if (user.status !== 'ACTIVE') {
+    authLogger.warn({ userId, status: user.status }, 'Password change blocked for inactive account');
+    throw new AppError('Account is not active', 403);
+  }
+
+  const currentPasswordMatches = await verifyPassword(user.password, oldPassword);
+  if (!currentPasswordMatches) {
+    authLogger.warn({ userId, reason: 'invalid_current_password' }, 'Password change failed');
+    throw new AppError('Current password is incorrect', 401);
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+  const changed = await authRepo.changePasswordAndRevokeSessions({
+    user_id: userId,
+    currentPasswordHash: user.password,
+    passwordHash,
+  });
+
+  if (!changed) {
+    authLogger.warn({ userId, reason: 'password_changed_concurrently' }, 'Password change failed');
+    throw new AppError('Current password is incorrect', 401);
+  }
+
+  authLogger.info({ userId }, 'Password changed and refresh sessions revoked');
 };

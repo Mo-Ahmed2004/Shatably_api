@@ -60,6 +60,7 @@ All routes are mounted under `/api/v1/auth`.
 | `POST /logout` | — (reads `refreshToken` cookie) | Revoke the session | `204`, cookies cleared |
 | `POST /request-password-reset` | `requestPasswordResetSchema` | Email a reset link | `200` (always) |
 | `POST /reset-password` | `resetPasswordSchema` | Set a new password using the emailed token | `200` |
+| `POST /change-password` | `changePasswordSchema` + access-token auth | Change the authenticated user's password and revoke all refresh sessions | `200`, login required |
 
 ---
 
@@ -976,6 +977,7 @@ router.post('/job-posts', verifyAuth, allowedTo('client'), createJobPost);
 
 ```js
 import { Router } from 'express';
+import { verifyAuth } from '../middlewares/authMiddleware.js';
 import validate from '../middlewares/validatorMiddleware.js';
 import {
   clientSignupSchema,
@@ -983,6 +985,7 @@ import {
   loginSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
+  changePasswordSchema,
 } from '../validations/authValidator.js';
 import {
   signupClient,
@@ -992,6 +995,7 @@ import {
   logout,
   requestPasswordReset,
   resetPassword,
+  changePassword,
 } from '../controllers/auth.js';
 
 const router = Router();
@@ -1010,6 +1014,12 @@ router.post(
   '/reset-password',
   validate({ body: resetPasswordSchema }),
   resetPassword
+);
+router.post(
+  '/change-password',
+  verifyAuth,
+  validate({ body: changePasswordSchema }),
+  changePassword
 );
 
 export default router;
@@ -1241,16 +1251,41 @@ A contracting company gets `name`, `rep_title` and `found_at` inside `provider` 
 - A successful reset **revokes every refresh token** for the user, so all devices are logged out. The frontend should send the user to the login page afterwards.
 - The frontend should show a **"Confirm password"** box and check it matches before calling this endpoint — the API only takes `password`.
 
-### 8.6 — Error Responses
+### 8.6 — Change Password
+
+`POST /api/v1/auth/change-password` requires the current `accessToken` cookie and verifies the current password before changing it:
+
+```json
+{
+  "oldPassword": "currentSecret123",
+  "newPassword": "newSecret123",
+  "confirmPassword": "newSecret123"
+}
+```
+
+The confirmation must match the new password. On success, the server revokes all active refresh tokens and clears both session cookies; the user must log in again.
+
+**`200 OK`**:
+
+```json
+{
+  "status": "success",
+  "message": "Password changed successfully. Please log in again."
+}
+```
+
+### 8.7 — Error Responses
 
 | Status | When | Example `message` |
 | :--- | :--- | :--- |
 | `400` | Body fails validation | `"Validation failed"` + `errors` array |
 | `400` | Reset token wrong, expired, or already used | `"Invalid or expired password reset token"` |
 | `401` | Wrong email or password | `"Invalid email or password"` |
+| `401` | Current password is incorrect during password change | `"Current password is incorrect"` |
 | `401` | Refresh cookie missing / invalid / expired / reused | `"Refresh token missing"`, `"Invalid refresh token"`, … |
 | `403` | Login to a `BANNED` or `SUSPENDED` account | `"Account is not active"` |
 | `409` | Sign up with an email or phone number already in use | `"An account with this email already exists"` |
+| `404` | Authenticated account no longer exists | `"User account not found"` |
 | `500` | Reset email could not be sent | `"Failed to send password reset email. Please try again later."` |
 
 Validation error example:
@@ -1292,3 +1327,8 @@ Validation error example:
 - [ ] `request-password-reset` gives the same response for known and unknown emails
 - [ ] A successful reset revokes all of the user's refresh tokens
 - [ ] SMTP credentials and `CLIENT_URL` kept in `.env`
+
+**Password change**
+- [ ] `change-password` requires a valid access token and verifies the current password
+- [ ] New password and confirmation are validated before the password hash is updated
+- [ ] A successful change revokes all refresh tokens and clears both session cookies

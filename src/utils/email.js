@@ -2,6 +2,8 @@ import nodemailer from 'nodemailer';
 import logger from './logger.js';
 import { AppError } from './customError.js';
 
+const emailLogger = logger.child({ layer: 'util', module: 'email' });
+
 export const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
   port: Number(process.env.SMTP_PORT) || 587,
@@ -20,6 +22,7 @@ export const sendPasswordResetEmail = async ({
 }) => {
   const from = process.env.MAIL_FROM || process.env.SMTP_USER;
   if (!from) {
+    emailLogger.error('Email sender is not configured on the server');
     throw new AppError('Email sender is not configured on the server', 500);
   }
 
@@ -52,7 +55,20 @@ export const sendPasswordResetEmail = async ({
       `,
     });
   } catch (err) {
-    logger.error({ err, to }, 'Failed to send password reset email');
+    const recipientDomain =
+      typeof to === 'string' && to.includes('@') ? to.split('@')[1] : undefined;
+    emailLogger.error(
+      {
+        err,
+        code: err?.code,
+        responseCode: err?.responseCode,
+        command: err?.command,
+        smtpHost: process.env.SMTP_HOST,
+        smtpPort: Number(process.env.SMTP_PORT) || 587,
+        recipientDomain,
+      },
+      'Failed to send password reset email'
+    );
     throw new AppError('Failed to send password reset email. Please try again later.', 500);
   }
 };

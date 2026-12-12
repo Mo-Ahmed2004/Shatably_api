@@ -3,11 +3,14 @@ import jwt from 'jsonwebtoken';
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const ACCESS_COOKIE_NAME = 'accessToken';
-const getCookieOptions = () => ({
+const ACCESS_COOKIE_PATH = '/api/v1';
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
+
+const getCookieOptions = (path) => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: process.env.COOKIE_SAME_SITE || 'strict',
-  path: '/api/v1',
+  path,
 });
 
 export const signAccessToken = (payload) => {
@@ -35,13 +38,13 @@ export const generateRefreshToken = () => {
 
 export const setRefreshCookie = (res, rawToken, expiresAt) => {
   res.cookie(REFRESH_COOKIE_NAME, rawToken, {
-    ...getCookieOptions(),
+    ...getCookieOptions(REFRESH_COOKIE_PATH),
     expires: expiresAt,
   });
 };
 
 export const clearRefreshCookie = (res) => {
-  res.clearCookie(REFRESH_COOKIE_NAME, getCookieOptions());
+  res.clearCookie(REFRESH_COOKIE_NAME, getCookieOptions(REFRESH_COOKIE_PATH));
 };
 
 export const setAccessCookie = (res, accessToken) => {
@@ -51,11 +54,11 @@ export const setAccessCookie = (res, accessToken) => {
   }
 
   res.cookie(ACCESS_COOKIE_NAME, accessToken, {
-    ...getCookieOptions(),
+    ...getCookieOptions(ACCESS_COOKIE_PATH),
     maxAge: Math.max(0, exp * 1000 - Date.now()),
   });
 };
 
 export const clearAccessCookie = (res) => {
-  res.clearCookie(ACCESS_COOKIE_NAME, getCookieOptions());
+  res.clearCookie(ACCESS_COOKIE_NAME, getCookieOptions(ACCESS_COOKIE_PATH));
 };

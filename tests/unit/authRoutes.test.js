@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { signAccessToken } from '../../src/utils/token.js';
 
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
@@ -12,6 +13,7 @@ process.env.CLIENT_URL = 'http://localhost:5173';
 
 const mockRepo = {
   findUserByEmail: mock.fn(),
+  findUserById: mock.fn(),
   findUserByEmailOrPhone: mock.fn(),
   createClient: mock.fn(),
   createProvider: mock.fn(),
@@ -23,6 +25,7 @@ const mockRepo = {
   savePasswordResetToken: mock.fn(),
   findPasswordResetTokenByHash: mock.fn(),
   completePasswordReset: mock.fn(),
+  changePasswordAndRevokeSessions: mock.fn(),
 };
 
 const mockEmail = {
@@ -268,6 +271,7 @@ describe('Auth HTTP Routes (/api/v1/auth — mocked repository)', () => {
       user_id: 'u-1',
       used_at: null,
       expires_at: new Date(Date.now() + 60_000),
+      user: { u_id: 'u-1', status: 'ACTIVE' },
     }));
     mockRepo.completePasswordReset.mock.mockImplementationOnce(async () => true);
     const resetOk = await fetch(`${baseUrl}/api/v1/auth/reset-password`, {
@@ -278,6 +282,57 @@ describe('Auth HTTP Routes (/api/v1/auth — mocked repository)', () => {
     assert.equal(resetOk.status, 200);
     const resetOkBody = await resetOk.json();
     assert.equal(resetOkBody.status, 'success');
+    const resetCleared = resetOk.headers.getSetCookie();
+    assert.ok(resetCleared.some((cookie) => cookie.startsWith('accessToken=;')));
+    assert.ok(resetCleared.some((cookie) => cookie.startsWith('refreshToken=;')));
+  });
+
+  it('POST /change-password requires auth, validates confirmation, and clears both cookies', async () => {
+    const body = {
+      oldPassword: 'CurrentPassword123!',
+      newPassword: 'NewPassword123!',
+      confirmPassword: 'NewPassword123!',
+    };
+    const unauthenticated = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const accessToken = signAccessToken({ sub: 'u-1', role: 'client' });
+    const invalidConfirmation = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `accessToken=${accessToken}`,
+      },
+      body: JSON.stringify({ ...body, confirmPassword: 'DifferentPassword123!' }),
+    });
+    assert.equal(invalidConfirmation.status, 400);
+    assert.equal(mockRepo.findUserById.mock.callCount(), 0);
+
+    mockRepo.findUserById.mock.mockImplementationOnce(async () => ({
+      u_id: 'u-1',
+      password: await hashPassword(body.oldPassword),
+      status: 'ACTIVE',
+    }));
+    mockRepo.changePasswordAndRevokeSessions.mock.mockImplementationOnce(async () => true);
+    const changed = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `accessToken=${accessToken}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    assert.equal(changed.status, 200);
+    const result = await changed.json();
+    assert.match(result.message, /please log in again/i);
+    const clearedCookies = changed.headers.getSetCookie();
+    assert.ok(clearedCookies.some((cookie) => cookie.startsWith('accessToken=;')));
+    assert.ok(clearedCookies.some((cookie) => cookie.startsWith('refreshToken=;')));
   });
 
   it('returns 400 on malformed JSON and 404 on unknown routes', async () => {

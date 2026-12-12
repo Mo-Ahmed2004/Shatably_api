@@ -30,7 +30,7 @@ app.use(cookieParser());
 app.get('/api-docs.json', (req, res) => res.json(openApiSpecification));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
 
-//Routes 
+//Bussiness routes 
 app.use('/api/v1/auth', authRouter);
 
 

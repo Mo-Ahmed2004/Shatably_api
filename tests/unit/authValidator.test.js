@@ -6,6 +6,7 @@ import {
   loginSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
+  changePasswordSchema,
 } from '../../src/validations/authValidator.js';
 
 const baseUser = {
@@ -132,7 +133,7 @@ describe('authValidator', () => {
     });
   });
 
-  describe('login & password reset schemas', () => {
+  describe('login & password schemas', () => {
     it('validates loginSchema email normalization and non-empty password', () => {
       const valid = loginSchema.safeParse({ email: ' USER@Example.COM ', password: 'x' });
       assert.equal(valid.success, true);
@@ -153,6 +154,39 @@ describe('authValidator', () => {
       );
       assert.equal(
         resetPasswordSchema.safeParse({ token: '', password: 'short' }).success,
+        false
+      );
+    });
+
+    it('validates password change fields, requires matching confirmation, and rejects reusing oldPassword', () => {
+      const payload = {
+        oldPassword: 'CurrentPassword123!',
+        newPassword: 'NewPassword123!',
+        confirmPassword: 'NewPassword123!',
+      };
+
+      assert.equal(changePasswordSchema.safeParse(payload).success, true);
+      assert.equal(
+        changePasswordSchema.safeParse({ ...payload, oldPassword: 'short' }).success,
+        true
+      );
+      assert.equal(
+        changePasswordSchema.safeParse({ ...payload, oldPassword: '' }).success,
+        false
+      );
+      assert.equal(
+        changePasswordSchema.safeParse({
+          ...payload,
+          confirmPassword: 'DifferentPassword123!',
+        }).success,
+        false
+      );
+      assert.equal(
+        changePasswordSchema.safeParse({
+          oldPassword: 'SamePassword123!',
+          newPassword: 'SamePassword123!',
+          confirmPassword: 'SamePassword123!',
+        }).success,
         false
       );
     });
