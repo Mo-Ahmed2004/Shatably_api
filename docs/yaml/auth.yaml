@@ -1,6 +1,6 @@
 tags:
   - name: Auth
-    description: Client and provider registration, HttpOnly cookie sessions, and password reset
+    description: Registration, HttpOnly cookie sessions, password reset, and authenticated password changes
 
 paths:
   /api/v1/auth/signup/client:
@@ -19,7 +19,7 @@ paths:
           description: Client registered and logged in
           headers:
             Set-Cookie:
-              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              description: Sets HttpOnly accessToken (path=/api/v1) and refreshToken (path=/api/v1/auth) cookies (SameSite=Strict)
               schema:
                 type: string
           content:
@@ -101,7 +101,7 @@ paths:
           description: Provider registered and logged in
           headers:
             Set-Cookie:
-              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              description: Sets HttpOnly accessToken (path=/api/v1) and refreshToken (path=/api/v1/auth) cookies (SameSite=Strict)
               schema:
                 type: string
           content:
@@ -137,7 +137,7 @@ paths:
           description: Login succeeded and session cookies set
           headers:
             Set-Cookie:
-              description: Sets HttpOnly accessToken and refreshToken cookies (path=/api/v1, SameSite=Strict)
+              description: Sets HttpOnly accessToken (path=/api/v1) and refreshToken (path=/api/v1/auth) cookies (SameSite=Strict)
               schema:
                 type: string
           content:
@@ -290,7 +290,12 @@ paths:
               $ref: '#/components/schemas/ResetPasswordRequest'
       responses:
         '200':
-          description: Password reset completed and existing sessions revoked
+          description: Password reset completed, existing sessions revoked, and session cookies cleared
+          headers:
+            Set-Cookie:
+              description: Clears accessToken and refreshToken cookies
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -318,6 +323,71 @@ paths:
                     errors:
                       - field: password
                         message: Password must be at least 8 characters
+        '403':
+          description: Account is inactive (BANNED/SUSPENDED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Account is not active
+
+  /api/v1/auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Change the authenticated user's password
+      description: Verifies the current password, updates it, revokes all active refresh tokens, and clears both session cookies so the user must log in again.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password changed; the user must log in again
+          headers:
+            Set-Cookie:
+              description: Clears the accessToken and refreshToken cookies
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                status: success
+                message: Password changed successfully. Please log in again.
+        '400':
+          description: Validation failed, including when confirmation does not match the new password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          description: Authentication is missing/invalid or the current password is incorrect
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Current password is incorrect
+        '403':
+          description: Account is inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Authenticated user account was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -330,7 +400,7 @@ components:
       type: apiKey
       in: cookie
       name: refreshToken
-      description: Long-lived opaque refresh token stored in an HttpOnly cookie (path=/api/v1)
+      description: Long-lived opaque refresh token stored in an HttpOnly cookie (path=/api/v1/auth)
 
   schemas:
     UserStatus:
@@ -516,6 +586,30 @@ components:
           minLength: 8
           maxLength: 128
           example: newSecret123
+
+    ChangePasswordRequest:
+      type: object
+      required: [oldPassword, newPassword, confirmPassword]
+      properties:
+        oldPassword:
+          type: string
+          format: password
+          minLength: 1
+          example: currentSecret123
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: newSecret123
+          description: Must be different from oldPassword.
+        confirmPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: newSecret123
+          description: Must match newPassword.
 
     PublicUser:
       type: object

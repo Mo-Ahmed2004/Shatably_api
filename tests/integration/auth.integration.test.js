@@ -201,4 +201,61 @@ describe('Auth Integration (/api/v1/auth + PostgreSQL)', () => {
     });
     assert.equal(newLogin.status, 200);
   });
+
+  it('changes the authenticated password, revokes refresh sessions, and requires login again', async () => {
+    const email = `password-change${TEST_EMAIL_DOMAIN}`;
+    const oldPassword = 'OldPassword123!';
+    const signupRes = await fetch(`${baseUrl}/api/v1/auth/signup/client`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fname: 'Password',
+        lname: 'Change',
+        email,
+        phone_num: '+201099988879',
+        password: oldPassword,
+        city: 'Cairo',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const previousCookies = toCookieHeader(signupRes);
+
+    const changeRes = await fetch(`${baseUrl}/api/v1/auth/change-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: previousCookies,
+      },
+      body: JSON.stringify({
+        oldPassword,
+        newPassword: 'NewPassword123!',
+        confirmPassword: 'NewPassword123!',
+      }),
+    });
+    assert.equal(changeRes.status, 200);
+    assert.match((await changeRes.json()).message, /please log in again/i);
+    const clearedCookies = changeRes.headers.getSetCookie();
+    assert.ok(clearedCookies.some((cookie) => cookie.startsWith('accessToken=;')));
+    assert.ok(clearedCookies.some((cookie) => cookie.startsWith('refreshToken=;')));
+
+    const revokedRefreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { Cookie: previousCookies },
+    });
+    assert.equal(revokedRefreshRes.status, 401);
+
+    const oldPasswordLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: oldPassword }),
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+
+    const newPasswordLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'NewPassword123!' }),
+    });
+    assert.equal(newPasswordLogin.status, 200);
+  });
 });

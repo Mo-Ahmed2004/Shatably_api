@@ -213,7 +213,7 @@ YourProject/
 
 ## 4. How to Use Prisma Through Our Project MVC Structure
 
-Per [backend_architecture_documentation.md](file:///d:/others/Shatably/docs/backend_architecture_documentation.md), Shatably strictly isolates layers. Here is how Prisma fits in:
+Per [backend architecture and coding rules](../coding-standards/backend_architecture_documentation.md), Shatably strictly isolates layers. Here is how Prisma fits in:
 
 ```text
 prisma/schema.prisma          ---> Defines tables, columns, relations, enums

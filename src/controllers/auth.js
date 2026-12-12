@@ -23,12 +23,21 @@ export const signupProvider = async (req, res) => {
   sendSignupResponse(res, result);
 };
 
+
+//Log-in/out
 export const login = async (req, res) => {
   const { accessToken, rawToken, expiresAt } = await authService.login(req.body, req.ip);
 
   setAccessCookie(res, accessToken);
   setRefreshCookie(res, rawToken, expiresAt);
   res.json({ status: 'success' });
+};
+
+export const logout = async (req, res) => {
+  await authService.logout(req.cookies?.refreshToken);
+  clearAccessCookie(res);
+  clearRefreshCookie(res);
+  res.status(204).send();
 };
 
 export const refresh = async (req, res) => {
@@ -48,13 +57,8 @@ export const refresh = async (req, res) => {
   }
 };
 
-export const logout = async (req, res) => {
-  await authService.logout(req.cookies?.refreshToken);
-  clearAccessCookie(res);
-  clearRefreshCookie(res);
-  res.status(204).send();
-};
 
+//Forgot Password
 export const requestPasswordReset = async (req, res) => {
   await authService.requestPasswordReset(req.body.email);
   res.status(200).json({
@@ -65,8 +69,20 @@ export const requestPasswordReset = async (req, res) => {
 
 export const resetPassword = async (req, res) => {
   await authService.resetPassword(req.body);
+  clearAccessCookie(res);
+  clearRefreshCookie(res);
   res.status(200).json({
     status: 'success',
     message: 'Password has been reset successfully.',
+  });
+};
+
+export const changePassword = async (req, res) => {
+  await authService.changePassword(req.user.u_id, req.body);
+  clearAccessCookie(res);
+  clearRefreshCookie(res);
+  res.status(200).json({
+    status: 'success',
+    message: 'Password changed successfully. Please log in again.',
   });
 };

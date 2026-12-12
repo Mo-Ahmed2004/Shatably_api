@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { verifyAuth } from '../middlewares/authMiddleware.js';
 import validate from '../middlewares/validatorMiddleware.js';
 import {
   clientSignupSchema,
@@ -6,6 +7,7 @@ import {
   loginSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
+  changePasswordSchema,
 } from '../validations/authValidator.js';
 import {
   signupClient,
@@ -15,6 +17,7 @@ import {
   logout,
   requestPasswordReset,
   resetPassword,
+  changePassword,
 } from '../controllers/auth.js';
 
 const router = Router();
@@ -33,6 +36,12 @@ router.post(
   '/reset-password',
   validate({ body: resetPasswordSchema }),
   resetPassword
+);
+router.post(
+  '/change-password',
+  verifyAuth,
+  validate({ body: changePasswordSchema }),
+  changePassword
 );
 
 export default router;

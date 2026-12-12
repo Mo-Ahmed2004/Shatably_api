@@ -39,6 +39,21 @@ export const resetPasswordSchema = z.object({
   password: passwordField,
 });
 
+export const changePasswordSchema = z
+  .object({
+    oldPassword: z.string().min(1, 'Current password is required'),
+    newPassword: passwordField,
+    confirmPassword: passwordField,
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Confirmation password must match the new password',
+  })
+  .refine((data) => data.newPassword !== data.oldPassword, {
+    path: ['newPassword'],
+    message: 'New password must be different from the current password',
+  });
+
 // Sign up
 
 const userFields = {

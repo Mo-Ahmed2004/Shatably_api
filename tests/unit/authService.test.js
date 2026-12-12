@@ -11,6 +11,7 @@ process.env.CLIENT_URL = 'http://localhost:5173/';
 
 const mockRepo = {
   findUserByEmail: mock.fn(),
+  findUserById: mock.fn(),
   findUserByEmailOrPhone: mock.fn(),
   createClient: mock.fn(),
   createProvider: mock.fn(),
@@ -22,6 +23,7 @@ const mockRepo = {
   savePasswordResetToken: mock.fn(),
   findPasswordResetTokenByHash: mock.fn(),
   completePasswordReset: mock.fn(),
+  changePasswordAndRevokeSessions: mock.fn(),
 };
 
 const mockEmail = {
@@ -30,6 +32,7 @@ const mockEmail = {
 
 let authService;
 let hashPassword;
+let verifyPassword;
 let hashToken;
 
 before(async () => {
@@ -37,7 +40,7 @@ before(async () => {
   mock.module('../../src/utils/email.js', { exports: mockEmail });
 
   authService = await import('../../src/services/auth.js');
-  ({ hashPassword } = await import('../../src/utils/password.js'));
+  ({ hashPassword, verifyPassword } = await import('../../src/utils/password.js'));
   ({ hashToken } = await import('../../src/utils/token.js'));
 });
 
@@ -405,6 +408,7 @@ describe('authService (mocked repository & email)', () => {
         user_id: 'u-1',
         used_at: null,
         expires_at: new Date(Date.now() + 60_000),
+        user: { u_id: 'u-1', status: 'ACTIVE' },
       }));
       mockRepo.completePasswordReset.mock.mockImplementationOnce(async () => true);
 
@@ -414,15 +418,113 @@ describe('authService (mocked repository & email)', () => {
       assert.match(resetArg.passwordHash, /^\$argon2id\$/);
 
       mockRepo.findPasswordResetTokenByHash.mock.mockImplementationOnce(async () => ({
+        id: 'r-inactive',
+        user_id: 'u-2',
+        used_at: null,
+        expires_at: new Date(Date.now() + 60_000),
+        user: { u_id: 'u-2', status: 'BANNED' },
+      }));
+      await assert.rejects(
+        () => authService.resetPassword({ token: 'banned-user-token', password: 'NewPassword123!' }),
+        (err) => err.statusCode === 403 && /not active/i.test(err.message)
+      );
+
+      mockRepo.findPasswordResetTokenByHash.mock.mockImplementationOnce(async () => ({
         id: 'r-2',
         user_id: 'u-1',
         used_at: null,
         expires_at: new Date(Date.now() + 60_000),
+        user: { u_id: 'u-1', status: 'ACTIVE' },
       }));
       mockRepo.completePasswordReset.mock.mockImplementationOnce(async () => false);
       await assert.rejects(
         () => authService.resetPassword({ token: 'raced-token', password: 'NewPassword123!' }),
         (err) => err.statusCode === 400
+      );
+    });
+  });
+
+  describe('changePassword', () => {
+    it('verifies the current password, updates its hash, and revokes sessions', async () => {
+      const currentPasswordHash = await hashPassword('CurrentPassword123!');
+      mockRepo.findUserById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-1',
+        password: currentPasswordHash,
+        status: 'ACTIVE',
+      }));
+      mockRepo.changePasswordAndRevokeSessions.mock.mockImplementationOnce(async () => true);
+
+      await authService.changePassword('u-1', {
+        oldPassword: 'CurrentPassword123!',
+        newPassword: 'NewPassword123!',
+      });
+
+      assert.equal(mockRepo.changePasswordAndRevokeSessions.mock.callCount(), 1);
+      const changeArgs =
+        mockRepo.changePasswordAndRevokeSessions.mock.calls[0].arguments[0];
+      assert.equal(changeArgs.user_id, 'u-1');
+      assert.equal(changeArgs.currentPasswordHash, currentPasswordHash);
+      assert.equal(await verifyPassword(changeArgs.passwordHash, 'NewPassword123!'), true);
+    });
+
+    it('rejects incorrect passwords and inactive or missing users', async () => {
+      const currentPasswordHash = await hashPassword('CurrentPassword123!');
+      mockRepo.findUserById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-1',
+        password: currentPasswordHash,
+        status: 'ACTIVE',
+      }));
+      await assert.rejects(
+        () =>
+          authService.changePassword('u-1', {
+            oldPassword: 'WrongPassword123!',
+            newPassword: 'NewPassword123!',
+          }),
+        (err) => err.statusCode === 401 && /current password is incorrect/i.test(err.message)
+      );
+      assert.equal(mockRepo.changePasswordAndRevokeSessions.mock.callCount(), 0);
+
+      mockRepo.findUserById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-2',
+        password: currentPasswordHash,
+        status: 'SUSPENDED',
+      }));
+      await assert.rejects(
+        () =>
+          authService.changePassword('u-2', {
+            oldPassword: 'CurrentPassword123!',
+            newPassword: 'NewPassword123!',
+          }),
+        (err) => err.statusCode === 403
+      );
+
+      mockRepo.findUserById.mock.mockImplementationOnce(async () => null);
+      await assert.rejects(
+        () =>
+          authService.changePassword('missing', {
+            oldPassword: 'CurrentPassword123!',
+            newPassword: 'NewPassword123!',
+          }),
+        (err) => err.statusCode === 404
+      );
+    });
+
+    it('rejects if the password changes concurrently after verification', async () => {
+      const currentPasswordHash = await hashPassword('CurrentPassword123!');
+      mockRepo.findUserById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-1',
+        password: currentPasswordHash,
+        status: 'ACTIVE',
+      }));
+      mockRepo.changePasswordAndRevokeSessions.mock.mockImplementationOnce(async () => false);
+
+      await assert.rejects(
+        () =>
+          authService.changePassword('u-1', {
+            oldPassword: 'CurrentPassword123!',
+            newPassword: 'NewPassword123!',
+          }),
+        (err) => err.statusCode === 401
       );
     });
   });

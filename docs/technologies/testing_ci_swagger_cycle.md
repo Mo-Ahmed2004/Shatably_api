@@ -68,7 +68,7 @@ Swagger is already installed and mounted in `src/app.js` (`/api-docs`), waiting 
 
 ### How Swagger Connects to the Cycle
 
-1. **Contract for consumers & reviewers:** Writing `docs/yaml/auth.yaml` exposes all 7 auth routes in the browser UI (`/api-docs`), including request schemas, cookie behavior (`accessToken` and `refreshToken` `HttpOnly` cookies), and `400`/`401`/`403`/`409` error structures.
+1. **Contract for consumers & reviewers:** Writing `docs/yaml/auth.yaml` exposes all 8 auth routes in the browser UI (`/api-docs`), including request schemas, cookie behavior (`accessToken` and `refreshToken` `HttpOnly` cookies), and `400`/`401`/`403`/`404`/`409` error structures.
 2. **Test input, not just static docs:** Once `docs/yaml/auth.yaml` exists, your test suite can verify that every YAML file parses cleanly and that every route mounted in Express has a matching OpenAPI entry.
 
 ### What to Document for Auth

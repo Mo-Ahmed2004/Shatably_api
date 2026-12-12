@@ -1,21 +1,5 @@
 import prisma from '../config/DBconnection.js';
 
-export const findUserByEmail = (email) => {
-  return prisma.user.findUnique({
-    where: { email },
-    include: { admin: true, client: true, provider: true },
-  });
-};
-
-
-export const findUserByEmailOrPhone = (email, phone_num) => {
-  return prisma.user.findFirst({
-    where: { OR: [{ email }, { phone_num }] },
-    select: { email: true, phone_num: true },
-  });
-};
-
-
 const publicUserSelect = {
   u_id: true,
   fname: true,
@@ -29,19 +13,40 @@ const publicUserSelect = {
   preferred_lang: true,
 };
 
-// Nested writes run in a single transaction: users + clients rows
+//Find user
+export const findUserByEmail = (email) => {
+  return prisma.user.findUnique({
+    where: { email },
+    include: { admin: true, client: true, provider: true },
+  });
+};
+
+export const findUserById = (u_id) => {
+  return prisma.user.findUnique({
+    where: { u_id },
+    select: { u_id: true, password: true, status: true },
+  });
+};
+
+export const findUserByEmailOrPhone = (email, phone_num) => {
+  return prisma.user.findFirst({
+    where: { OR: [{ email }, { phone_num }] },
+    select: { email: true, phone_num: true },
+  });
+};
+
+//Creat user
 export const createClient = (userData) => {
   return prisma.user.create({
     data: {
       ...userData,
-      client: { create: {} }, //tells Prisma to insert a client also following a user
+      client: { create: {} },
     },
     select: publicUserSelect,
   });
 };
 
-// Nested writes run in a single transaction:
-// users + providers + provider_trades + (workers | contracting_companies)
+
 export const createProvider = ({ userData, providerData, trades, subtype, subtypeData }) => {
   const subtypeRelation = subtype === 'worker' ? 'worker' : 'contractingCompany';
 
@@ -75,6 +80,8 @@ export const createProvider = ({ userData, providerData, trades, subtype, subtyp
   });
 };
 
+
+//Sessions & tokens
 export const createRefreshToken = (data) => {
   return prisma.refreshToken.create({ data });
 };
@@ -127,10 +134,28 @@ export const revokeRefreshToken = (id) => {
   });
 };
 
-export const revokeAllUserTokens = (user_id) => {
-  return prisma.refreshToken.updateMany({
+export const revokeAllUserTokens = (user_id, client = prisma) => {
+  return client.refreshToken.updateMany({
     where: { user_id, revoked_at: null },
     data: { revoked_at: new Date() },
+  });
+};
+
+export const changePasswordAndRevokeSessions = ({
+  user_id,
+  currentPasswordHash,
+  passwordHash,
+}) => {
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.user.updateMany({
+      where: { u_id: user_id, password: currentPasswordHash },
+      data: { password: passwordHash },
+    });
+
+    if (updated.count === 0) return false;
+
+    await revokeAllUserTokens(user_id, tx);
+    return true;
   });
 };
 
@@ -169,11 +194,7 @@ export const completePasswordReset = ({ resetTokenId, user_id, passwordHash }) =
       data: { password: passwordHash },
     });
 
-    // Log out all existing sessions once password changes
-    await tx.refreshToken.updateMany({
-      where: { user_id, revoked_at: null },
-      data: { revoked_at: new Date() },
-    });
+    await revokeAllUserTokens(user_id, tx);
 
     return true;
   });
