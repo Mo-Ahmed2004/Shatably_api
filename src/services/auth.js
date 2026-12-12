@@ -14,12 +14,27 @@ const authLogger = logger.child({ layer: 'service', module: 'auth' });
 
 const getResetTokenTtlMinutes = () => Number(process.env.RESET_TOKEN_EXPIRES_MINUTES) || 15;
 
+// Derives the user's primary application role from loaded role relations.
 const resolveUserRole = (user) => {
   if (user.role) return user.role;
   if (user.admin) return 'admin';
   if (user.provider) return 'provider';
   if (user.client) return 'client';
   return null;
+};
+
+// Flattens Prisma provider relations (trades + worker/contractingCompany subtype) into the public API response shape.
+const formatProviderProfile = (provider, explicitType = null) => {
+  const { trades, worker, contractingCompany, ...providerFields } = provider;
+  const providerType =
+    explicitType ?? (worker ? 'worker' : contractingCompany ? 'contracting_company' : null);
+
+  return {
+    ...providerFields,
+    ...(providerType ? { provider_type: providerType } : {}),
+    trades: trades.map((t) => t.trade),
+    ...(worker ?? contractingCompany),
+  };
 };
 
 
@@ -87,18 +102,12 @@ export const signupProvider = async (body, ip) => {
   );
 
   const { provider, ...userFields } = user;
-  const { trades, worker, contractingCompany, ...providerFields } = provider;
 
   return {
     user: {
       ...userFields,
       role: 'provider',
-      provider: {
-        ...providerFields,
-        provider_type: body.provider_type,
-        trades: trades.map((t) => t.trade),
-        ...(worker ?? contractingCompany),
-      },
+      provider: formatProviderProfile(provider, body.provider_type),
     },
     ...session,
   };
@@ -214,6 +223,37 @@ export const logout = async (rawToken) => {
     await authRepo.revokeRefreshToken(stored.id);
     authLogger.info({ userId: stored.user_id }, 'User logged out');
   }
+};
+
+// Loads the authenticated user's profile, enforces active status & assigned role, and returns the sanitized user payload.
+export const getMe = async (userId) => {
+  const user = await authRepo.findUserProfileById(userId);
+  if (!user) {
+    authLogger.warn({ userId }, 'Get current user failed: user not found');
+    throw new AppError('User account not found', 404);
+  }
+
+  if (user.status !== 'ACTIVE') {
+    authLogger.warn({ userId, status: user.status }, 'Get current user blocked for inactive account');
+    throw new AppError('Account is not active', 403);
+  }
+
+  const role = resolveUserRole(user);
+  if (!role) {
+    authLogger.warn({ userId }, 'Get current user failed: user has no assigned role');
+    throw new AppError('User account has no assigned role', 403);
+  }
+
+  const { admin, client, provider, ...userFields } = user;
+  const profile = {
+    ...userFields,
+    role,
+    ...(role === 'provider' && provider ? { provider: formatProviderProfile(provider) } : {}),
+    ...(role === 'admin' && admin ? { admin_role: admin.role } : {}),
+  };
+
+  authLogger.debug({ userId, role }, 'Fetched current user profile');
+  return profile;
 };
 
 

@@ -28,6 +28,31 @@ export const findUserById = (u_id) => {
   });
 };
 
+// Fetches a user's sanitized public profile and role relations (admin, client, or provider details) for GET /me.
+export const findUserProfileById = (u_id) => {
+  return prisma.user.findUnique({
+    where: { u_id },
+    select: {
+      ...publicUserSelect,
+      admin: { select: { role: true } },
+      client: { select: { u_id: true } },
+      provider: {
+        select: {
+          description: true,
+          doc_status: true,
+          trades: { select: { trade: true } },
+          worker: {
+            select: { hourly_rate: true, availability: true, experience: true },
+          },
+          contractingCompany: {
+            select: { name: true, rep_title: true, found_at: true },
+          },
+        },
+      },
+    },
+  });
+};
+
 export const findUserByEmailOrPhone = (email, phone_num) => {
   return prisma.user.findFirst({
     where: { OR: [{ email }, { phone_num }] },

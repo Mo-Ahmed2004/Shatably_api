@@ -57,6 +57,12 @@ export const refresh = async (req, res) => {
   }
 };
 
+// Returns the authenticated user's profile from the verified accessToken cookie (used by the frontend to restore state on page refresh).
+export const getMe = async (req, res) => {
+  const user = await authService.getMe(req.user.u_id);
+  res.status(200).json({ status: 'success', data: { user } });
+};
+
 
 //Forgot Password
 export const requestPasswordReset = async (req, res) => {

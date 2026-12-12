@@ -15,6 +15,7 @@ import {
   login,
   refresh,
   logout,
+  getMe,
   requestPasswordReset,
   resetPassword,
   changePassword,
@@ -27,6 +28,7 @@ router.post('/signup/provider', validate({ body: providerSignupSchema }), signup
 router.post('/login', validate({ body: loginSchema }), login);
 router.post('/refresh', refresh);
 router.post('/logout', logout);
+router.get('/me', verifyAuth, getMe);
 router.post(
   '/request-password-reset',
   validate({ body: requestPasswordResetSchema }),

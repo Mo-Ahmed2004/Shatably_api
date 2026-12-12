@@ -12,6 +12,7 @@ process.env.CLIENT_URL = 'http://localhost:5173/';
 const mockRepo = {
   findUserByEmail: mock.fn(),
   findUserById: mock.fn(),
+  findUserProfileById: mock.fn(),
   findUserByEmailOrPhone: mock.fn(),
   createClient: mock.fn(),
   createProvider: mock.fn(),
@@ -358,6 +359,109 @@ describe('authService (mocked repository & email)', () => {
       mockRepo.revokeRefreshToken.mock.mockImplementationOnce(async () => ({}));
       await authService.logout('active-token');
       assert.equal(mockRepo.revokeRefreshToken.mock.callCount(), 1);
+    });
+  });
+
+  describe('getMe', () => {
+    it('returns formatted profile for client, provider, and admin users', async () => {
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-client',
+        fname: 'Ahmed',
+        lname: 'Ali',
+        email: 'ahmed@example.com',
+        phone_num: '01012345678',
+        city: 'Cairo',
+        area: null,
+        street: null,
+        status: 'ACTIVE',
+        preferred_lang: 'en',
+        admin: null,
+        client: { u_id: 'u-client' },
+        provider: null,
+      }));
+
+      const clientProfile = await authService.getMe('u-client');
+      assert.equal(clientProfile.role, 'client');
+      assert.equal('client' in clientProfile, false);
+      assert.equal('provider' in clientProfile, false);
+
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-prov',
+        fname: 'Mona',
+        lname: 'Hassan',
+        email: 'mona@example.com',
+        phone_num: '01198765432',
+        city: 'Giza',
+        area: null,
+        street: null,
+        status: 'ACTIVE',
+        preferred_lang: null,
+        admin: null,
+        client: null,
+        provider: {
+          description: 'Electrician',
+          doc_status: 'APPROVED',
+          trades: [{ trade: 'ELECTRICAL' }],
+          worker: { hourly_rate: '150', availability: 'Weekdays', experience: '10y' },
+          contractingCompany: null,
+        },
+      }));
+
+      const providerProfile = await authService.getMe('u-prov');
+      assert.equal(providerProfile.role, 'provider');
+      assert.equal(providerProfile.provider.provider_type, 'worker');
+      assert.deepEqual(providerProfile.provider.trades, ['ELECTRICAL']);
+      assert.equal(providerProfile.provider.hourly_rate, '150');
+
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-admin',
+        fname: 'Sara',
+        lname: 'Admin',
+        email: 'sara@example.com',
+        phone_num: '01234567890',
+        city: 'Cairo',
+        area: null,
+        street: null,
+        status: 'ACTIVE',
+        preferred_lang: 'en',
+        admin: { role: 'super_admin' },
+        client: null,
+        provider: null,
+      }));
+
+      const adminProfile = await authService.getMe('u-admin');
+      assert.equal(adminProfile.role, 'admin');
+      assert.equal(adminProfile.admin_role, 'super_admin');
+    });
+
+    it('throws 404 for missing user and 403 for inactive or roleless users', async () => {
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => null);
+      await assert.rejects(
+        () => authService.getMe('missing-id'),
+        (err) => err.statusCode === 404 && /not found/i.test(err.message)
+      );
+
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-banned',
+        status: 'BANNED',
+        client: { u_id: 'u-banned' },
+      }));
+      await assert.rejects(
+        () => authService.getMe('u-banned'),
+        (err) => err.statusCode === 403 && /not active/i.test(err.message)
+      );
+
+      mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+        u_id: 'u-norole',
+        status: 'ACTIVE',
+        admin: null,
+        client: null,
+        provider: null,
+      }));
+      await assert.rejects(
+        () => authService.getMe('u-norole'),
+        (err) => err.statusCode === 403 && /no assigned role/i.test(err.message)
+      );
     });
   });
 

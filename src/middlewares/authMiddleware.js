@@ -1,6 +1,7 @@
 import { AppError } from '../utils/customError.js';
 import { verifyAccessToken } from '../utils/token.js';
 
+// Verifies the HttpOnly accessToken cookie and attaches { u_id, role } to req.user for protected routes.
 export const verifyAuth = (req, res, next) => {
   const token = req.cookies?.accessToken;
   if (!token) {

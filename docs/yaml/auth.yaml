@@ -243,6 +243,71 @@ paths:
               schema:
                 type: string
 
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the currently authenticated user (page-refresh session hydration)
+      description: |
+        Returns the sanitized profile and role of the currently logged-in user based on the `HttpOnly` `accessToken` cookie.
+
+        **Why this endpoint exists (for the frontend team):**
+        - Because `accessToken` and `refreshToken` are `HttpOnly` cookies, JavaScript cannot read them directly, and in-memory state (React Context / Redux / Zustand) is cleared on every browser refresh.
+        - Do **not** rely on `localStorage` as the source of truth for auth state — call this endpoint on app startup / page reload with credentials included (`fetch('/api/v1/auth/me', { credentials: 'include' })` or `axios` with `withCredentials: true`).
+
+        **Recommended frontend page-refresh flow:**
+        1. Start the app with `isLoading = true` and call `GET /api/v1/auth/me`.
+        2. **`200 OK`**: Store `data.user` in memory and set `isLoading = false` (the user is logged in).
+        3. **`401 Unauthorized`** (access token expired or missing): Have your HTTP interceptor call `POST /api/v1/auth/refresh` (sharing a single in-flight promise), then retry `GET /api/v1/auth/me` once if `/refresh` returns `200`.
+        4. If `/refresh` also returns **`401`** or **`403`** (or `/me` returns **`403`** / **`404`**): Set `user = null`, `isLoading = false`, and treat the visitor as logged out / redirect protected routes to `/login`.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Authenticated user profile returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: Access token cookie is missing, invalid, or expired (frontend should attempt POST /api/v1/auth/refresh)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingCookie:
+                  value:
+                    status: fail
+                    message: Authentication required
+                expiredOrInvalid:
+                  value:
+                    status: fail
+                    message: Invalid or expired access token
+        '403':
+          description: Account is inactive (BANNED/SUSPENDED) or has no assigned role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                inactiveAccount:
+                  value:
+                    status: fail
+                    message: Account is not active
+                noRole:
+                  value:
+                    status: fail
+                    message: User account has no assigned role
+        '404':
+          description: Authenticated user account no longer exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: User account not found
+
   /api/v1/auth/request-password-reset:
     post:
       tags: [Auth]
@@ -708,6 +773,37 @@ components:
               example: provider
             provider:
               $ref: '#/components/schemas/ProviderProfile'
+
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          required: [role, admin_role]
+          properties:
+            role:
+              type: string
+              enum: [admin]
+              example: admin
+            admin_role:
+              type: string
+              example: super_admin
+
+    MeResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [user]
+          properties:
+            user:
+              oneOf:
+                - $ref: '#/components/schemas/ClientUser'
+                - $ref: '#/components/schemas/ProviderUser'
+                - $ref: '#/components/schemas/AdminUser'
 
     ClientSignupResponse:
       type: object

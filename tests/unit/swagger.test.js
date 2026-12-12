@@ -26,27 +26,28 @@ after(async () => {
 });
 
 describe('Swagger / OpenAPI documentation', () => {
-  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all 8 auth routes', () => {
+  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all 9 auth routes', () => {
     const spec = swaggerJsdoc({ ...swaggerOptions, failOnErrors: true });
 
     assert.equal(spec.openapi, '3.0.0');
     assert.ok(spec.components?.securitySchemes?.cookieAuth);
     assert.ok(spec.components?.securitySchemes?.refreshCookieAuth);
 
-    const expectedAuthPaths = [
-      '/api/v1/auth/signup/client',
-      '/api/v1/auth/signup/provider',
-      '/api/v1/auth/login',
-      '/api/v1/auth/refresh',
-      '/api/v1/auth/logout',
-      '/api/v1/auth/request-password-reset',
-      '/api/v1/auth/reset-password',
-      '/api/v1/auth/change-password',
+    const expectedAuthRoutes = [
+      ['post', '/api/v1/auth/signup/client'],
+      ['post', '/api/v1/auth/signup/provider'],
+      ['post', '/api/v1/auth/login'],
+      ['post', '/api/v1/auth/refresh'],
+      ['post', '/api/v1/auth/logout'],
+      ['get', '/api/v1/auth/me'],
+      ['post', '/api/v1/auth/request-password-reset'],
+      ['post', '/api/v1/auth/reset-password'],
+      ['post', '/api/v1/auth/change-password'],
     ];
 
-    for (const path of expectedAuthPaths) {
-      const operation = spec.paths?.[path]?.post;
-      assert.ok(operation, `Missing POST OpenAPI definition for ${path}`);
+    for (const [method, path] of expectedAuthRoutes) {
+      const operation = spec.paths?.[path]?.[method];
+      assert.ok(operation, `Missing ${method.toUpperCase()} OpenAPI definition for ${path}`);
       assert.ok(operation.responses, `Missing responses for ${path}`);
     }
   });

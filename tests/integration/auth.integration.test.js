@@ -103,6 +103,19 @@ describe('Auth Integration (/api/v1/auth + PostgreSQL)', () => {
     assert.equal(loginRes.status, 200);
     const firstCookies = toCookieHeader(loginRes);
 
+    // Hydrate current user via GET /me -> 200 (and 401 without cookies)
+    const unauthMeRes = await fetch(`${baseUrl}/api/v1/auth/me`);
+    assert.equal(unauthMeRes.status, 401);
+
+    const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { Cookie: firstCookies },
+    });
+    assert.equal(meRes.status, 200);
+    const meJson = await meRes.json();
+    assert.equal(meJson.data.user.email, payload.email);
+    assert.equal(meJson.data.user.role, 'client');
+    assert.equal('password' in meJson.data.user, false);
+
     // Rotate refresh token -> 200 + new cookies
     const refreshRes = await fetch(`${baseUrl}/api/v1/auth/refresh`, {
       method: 'POST',

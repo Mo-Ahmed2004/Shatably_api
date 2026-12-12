@@ -14,6 +14,7 @@ process.env.CLIENT_URL = 'http://localhost:5173';
 const mockRepo = {
   findUserByEmail: mock.fn(),
   findUserById: mock.fn(),
+  findUserProfileById: mock.fn(),
   findUserByEmailOrPhone: mock.fn(),
   createClient: mock.fn(),
   createProvider: mock.fn(),
@@ -196,6 +197,50 @@ describe('Auth HTTP Routes (/api/v1/auth — mocked repository)', () => {
     const cleared = res.headers.getSetCookie();
     assert.ok(cleared.some((c) => c.startsWith('accessToken=;')));
     assert.ok(cleared.some((c) => c.startsWith('refreshToken=;')));
+  });
+
+  it('GET /me requires auth and returns sanitized user profile or 403 for inactive user', async () => {
+    const unauthRes = await fetch(`${baseUrl}/api/v1/auth/me`);
+    assert.equal(unauthRes.status, 401);
+
+    const accessToken = signAccessToken({ sub: 'u-client-1', role: 'client' });
+    mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+      u_id: 'u-client-1',
+      fname: 'Ahmed',
+      lname: 'Ali',
+      email: 'ahmed@example.com',
+      phone_num: '01012345678',
+      city: 'Cairo',
+      area: null,
+      street: null,
+      status: 'ACTIVE',
+      preferred_lang: 'en',
+      admin: null,
+      client: { u_id: 'u-client-1' },
+      provider: null,
+    }));
+
+    const okRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { Cookie: `accessToken=${accessToken}` },
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.status, 'success');
+    assert.equal(okBody.data.user.u_id, 'u-client-1');
+    assert.equal(okBody.data.user.role, 'client');
+    assert.equal('password' in okBody.data.user, false);
+
+    mockRepo.findUserProfileById.mock.mockImplementationOnce(async () => ({
+      u_id: 'u-client-1',
+      status: 'SUSPENDED',
+      admin: null,
+      client: { u_id: 'u-client-1' },
+      provider: null,
+    }));
+    const inactiveRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+      headers: { Cookie: `accessToken=${accessToken}` },
+    });
+    assert.equal(inactiveRes.status, 403);
   });
 
   it('POST /signup/provider returns 201 for worker and 400 on invalid provider_type', async () => {
