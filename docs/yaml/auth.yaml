@@ -786,7 +786,9 @@ components:
               example: admin
             admin_role:
               type: string
-              example: super_admin
+              enum: [SUPER_ADMIN, MODERATOR]
+              description: Admin sub-role from `admins.role`. Moderators can do everything a super admin can except manage admins and view stats/reports.
+              example: SUPER_ADMIN
 
     MeResponse:
       type: object

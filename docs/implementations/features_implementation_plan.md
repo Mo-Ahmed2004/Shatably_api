@@ -22,7 +22,7 @@ This guide explains how to build every Shatably feature (client, provider, moder
 12. [Screen → Endpoint Map](#12-screen--endpoint-map)
 13. [Implementation Order](#13-implementation-order)
 14. [Testing Strategy](#14-testing-strategy)
-15. [Assumptions & Open Questions](#15-assumptions--open-questions)
+15. [Business Rules](#15-business-rules)
 
 ---
 
@@ -30,8 +30,8 @@ This guide explains how to build every Shatably feature (client, provider, moder
 
 | Actor | Features |
 |---|---|
-| **Client** | Add post · Invite providers (view/search providers) · Accept/decline applications · Profile management · Chat · Contract details · Notifications · Review |
-| **Provider** | Apply to a post and view its details · Profile management (incl. portfolio) · Milestone status (done / not yet) · Upload payment verification · Contract details (incl. reviews) · Chat · Notifications · Search jobs / recommended jobs |
+| **Client** | Add post · Invite providers (view/search providers) · Accept/decline applications · Confirm milestones · Upload payment verification · Profile management · Chat · Contract details · Notifications · Review |
+| **Provider** | Apply to a post and view its details · Profile management (incl. portfolio) · Milestone status (done / not yet) · View payment status · Contract details (incl. reviews) · Chat · Notifications · Search jobs / recommended jobs |
 | **Super Admin** | Add admins and assign roles · Modify any status · Verify docs · View users / posts / payments / reviews / docs · Reports & stats |
 | **Moderator** | Everything the super admin does **except** stats/reports and adding admins |
 
@@ -164,7 +164,7 @@ router.patch('/:userId/status', verifyAuth, requireAdminRole(), changeUserStatus
 | View contract details | 👤 | 👤 | ✅ | ✅ |
 | Mark milestone in progress / done | ❌ | 👤 | override | override |
 | Approve / reject a done milestone | 👤 | ❌ | override | override |
-| Upload payment verification | ❌ | 👤 | ❌ | ❌ |
+| Upload payment verification | 👤 | ❌ | ❌ | ❌ |
 | Approve / reject payment | ❌ | ❌ | ✅ | ✅ |
 | Write review | 👤 completed contract | ❌ | ❌ | ❌ |
 | Publish / unpublish review | ❌ | ❌ | ✅ | ✅ |
@@ -180,7 +180,11 @@ router.patch('/:userId/status', verifyAuth, requireAdminRole(), changeUserStatus
 
 ## 4. Required Schema Changes (one migration)
 
-The current schema is almost enough. These gaps block specific features:
+The current schema is almost enough. The migration adds what is missing ([§4.1](#41-additions--changes)) and drops tables we won't use ([§4.2](#42-removed-tables)).
+
+### 4.1 Additions & changes
+
+These gaps block specific features:
 
 | # | Change | Why (which feature breaks without it) |
 |---|---|---|
@@ -190,8 +194,7 @@ The current schema is almost enough. These gaps block specific features:
 | 4 | **`enum AdminRole { SUPER_ADMIN MODERATOR }`**, with `Admin.role AdminRole` | Prevents typos such as `"super-admin"` from silently giving no permissions. |
 | 5 | **`JobPostTrade.type` → `trade_types`** | Needed to match posts to provider trades for search and **recommended jobs**. A free string can't be matched reliably. |
 | 6 | **`created_at` on `users` and `contracts`** (`@default(now())`) | Stats and reports ("new users this month", "contracts per month") need timestamps. |
-| 7 | *(Optional)* **`PortfolioItem.provider_id`** (nullable FK) | Today a portfolio item can only exist through `ContractPortfolio`, so it must come from a Shatably contract. Add this only if providers should also upload external past work. |
-| 8 | *(Optional)* Indexes: `job_posts(status, created_at)`, `job_applications(provider_id)`, `notifications(recipient_id, status)`, `messages(chat_id, sent_at)` | List and search performance. |
+| 7 | *(Optional)* Indexes: `job_posts(status, created_at)`, `job_applications(provider_id)`, `notifications(recipient_id, status)`, `messages(chat_id, sent_at)` | List and search performance. |
 
 ```prisma
 enum AdminRole {
@@ -244,6 +247,29 @@ model Notification {
 ```
 
 Keep the existing `noti_id` columns: they store the **latest** notification about that row, which keeps the ERD intact. `link` makes every notification navigable, including older ones.
+
+### 4.2 Removed tables
+
+These tables have no feature that uses them, so the same migration drops them (together with their back-relation fields):
+
+| Table (model) | Why it goes | Also remove |
+|---|---|---|
+| `teams` (`Team`) | Teams are not a provider type we support. Providers are only **workers** or **contracting companies**. | `Provider.team`, `Worker.ledTeams` |
+| `team_members` (`TeamMember`) | Only exists for `Team`. | `Worker.teamMembership` |
+| `invitation_applications` (`InvitationApplication`) | Redundant. Both `job_invitations` and `job_applications` are `@@unique([post_id, provider_id])`, so an invitation's application is simply the application with the same `(post_id, provider_id)`. The link table stores nothing a join can't derive. | `JobInvitation.invitationApplication`, `JobApplication.invitationApplication` |
+
+```prisma
+// - model Team { ... }                      (delete)
+// - model TeamMember { ... }                (delete)
+// - model InvitationApplication { ... }     (delete)
+// - in model Provider:       team                  Team?
+// - in model Worker:         ledTeams              Team?  @relation("WorkerLeadsTeam")
+//                            teamMembership        TeamMember?
+// - in model JobInvitation:  invitationApplication InvitationApplication?
+// - in model JobApplication: invitationApplication InvitationApplication?
+```
+
+Nothing in `src/` uses these models today (auth sign-up already creates only workers and contracting companies), so dropping them breaks no existing code.
 
 **Seed the first super admin.** Admins never sign up. Add `prisma/seed.js` (the `prisma:seed` script already exists) that creates one `User` + `Admin { role: SUPER_ADMIN }` from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` env variables, hashing the password with `utils/password.js`.
 
@@ -689,13 +715,13 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `PATCH /invitations/:invId/status` | provider | Only `DECLINED` (`transitions.invitation`). Notify client. |
 | `DELETE /invitations/:invId` | client | Owner may cancel while `PENDING` (the enum has no CANCELLED). |
 
-**Accepting an invitation = applying.** There is no separate "accept invitation" flow. When a provider calls `POST /posts/:postId/applications`, the applications service checks for a `PENDING` invitation for the same `(post, provider)`, and in the same transaction sets it to `ACCEPTED` and creates the `InvitationApplication` link. This removes a whole duplicate code path.
+**Accepting an invitation = applying.** There is no separate "accept invitation" flow. When a provider calls `POST /posts/:postId/applications`, the applications service checks for a `PENDING` invitation for the same `(post, provider)`, and in the same transaction sets it to `ACCEPTED`. No link row is needed: the invitation and its application share the same `(post_id, provider_id)`, so either one finds the other with a lookup on that pair. This removes a whole duplicate code path.
 
 ### 7.5 Applications: `/applications` (+ creation nested under posts)
 
 | Method & Path | Who | Rules / Side effects |
 |---|---|---|
-| `POST /posts/:postId/applications` | provider | Provider verified, post `OPEN`, not already applied. Body: `bid, message, start_date, duration, milestones: [{ title, description, amount, due_date }]` (≥ 1 milestone; zod `.refine`: sum of amounts = bid, due dates ≥ start_date). One transaction: application + milestones (`PENDING`) + invitation link (if any). Notify the post owner (`NEW_APPLICATION`). |
+| `POST /posts/:postId/applications` | provider | Provider verified, post `OPEN`, not already applied. Body: `bid, message, start_date, duration, milestones: [{ title, description, amount, due_date }]` (≥ 1 milestone; zod `.refine`: sum of amounts = bid, due dates ≥ start_date). One transaction: application + milestones (`PENDING`) + matching `PENDING` invitation → `ACCEPTED` (if any). Notify the post owner (`NEW_APPLICATION`). |
 | `GET /applications` | any | **Scoped**: provider → own; client → applications on own posts; admin → all. Filters `status, postId`. |
 | `GET /applications/:appId` | any | Visible to the applicant, the post owner and admins (else 404). Includes milestones. |
 | `PATCH /applications/:appId` | provider | Edit bid, message, dates or milestones while `PENDING` (replace milestones in one transaction). |
@@ -726,20 +752,24 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `IN_PROGRESS` | "Not yet" (started) | Notify client. |
 | `SUBMITTED` | Provider pressed **✓ Done** | Notify client to confirm. |
 | `REJECTED` | Client says not done | Notify provider (with `reason`). |
-| `COMPLETED` | Client confirmed | Create `Payment { milestone_id, fee_percent: PLATFORM_FEE_PERCENT, status: UNPAID }`, notify provider. If **all** milestones of the contract are `COMPLETED`, set contract `COMPLETED` and notify both (client can now review). If all contracts of the post are completed, set post `COMPLETED`. |
+| `COMPLETED` | Client confirmed | Create `Payment { milestone_id, fee_percent: PLATFORM_FEE_PERCENT, status: UNPAID }`, notify provider (milestone confirmed) and client (payment due). If **all** milestones of the contract are `COMPLETED`, set contract `COMPLETED` and notify both (client can now review). If all contracts of the post are completed, set post `COMPLETED`. |
 
 Milestones only change while the contract is `ACTIVE` (checked in the service before `assertTransition`).
 
 ### 7.7 Payments: `/payments`
 
-Interpretation from the feature list: the client pays the provider (outside the platform) for each completed milestone. The **provider** owes the platform `fee_percent` of that milestone and uploads a proof-of-payment image, and an **admin** verifies it.
+For each completed milestone the **client** pays everything to the platform: the milestone amount (the provider's payment) **plus** the platform fee (`fee_percent` of the amount). The client uploads a proof-of-payment image and an **admin** verifies it. The platform then pays the provider itself. All real money moves **outside the app**; the app only tracks proofs and statuses.
+
+**A payment exists only for a `COMPLETED` milestone.** The `Payment` row is created in the same transaction that moves the milestone `SUBMITTED → COMPLETED` (client confirmation, see [§7.6](#76-contracts--milestones-contracts)). Before that, the milestone's `payment` is `null` and there is nothing to pay or upload. There is no endpoint that creates a payment directly.
+
+Amounts are computed, not stored: `fee_amount = amount × fee_percent / 100`, `total_amount = amount + fee_amount` (what the client must pay).
 
 | Method & Path | Who | Rules / Side effects |
 |---|---|---|
-| `GET /payments` | any | **Scoped** (provider: own; client: on own contracts, read-only; admin: all = Payments tab). Filter `status`. Each item includes `milestone.amount` and the computed `fee_amount`. |
-| `POST /payments/:paymentId/verification` | provider | Upload one image. Status must be `UNPAID` or `REJECTED` → `PENDING_VERIFICATION` (`system` transition). Notify admins? Not needed: the admin tab lists `PENDING_VERIFICATION`. |
-| `GET /payments/:paymentId/verification` | provider (own) / admin | Streams the private image. |
-| `PATCH /payments/:paymentId/status` | admin | `COMPLETED` / `REJECTED` via `transitions.payment`. Set `approved_by_admin_id`. Notify provider. |
+| `GET /payments` | any | **Scoped** (client: on own contracts; provider: on own contracts, read-only; admin: all = Payments tab). Filter `status`. Each item includes `milestone.amount` and the computed `fee_amount` and `total_amount`. |
+| `POST /payments/:paymentId/verification` | client | Contract owner only. Upload one image. Status must be `UNPAID` or `REJECTED` → `PENDING_VERIFICATION` (`system` transition). Notify admins? Not needed: the admin tab lists `PENDING_VERIFICATION`. |
+| `GET /payments/:paymentId/verification` | client (own) / admin | Streams the private image. |
+| `PATCH /payments/:paymentId/status` | admin | `COMPLETED` / `REJECTED` via `transitions.payment`. Set `approved_by_admin_id`. Notify client (approved / rejected with `reason`). On `COMPLETED`, also notify provider that the payment was received and the platform will pay them. |
 
 ### 7.8 Reviews: `/reviews`
 
@@ -826,8 +856,13 @@ Each application in the owner's list carries its own permissions from `applicati
   "application": { "bid": "12000.00", "start_date": "...", "duration": "3 weeks" },
   "milestones": [
     {
-      "m_id": "...", "title": "Ms1", "amount": "4000.00", "status": "SUBMITTED",
-      "payment": { "p_id": "...", "status": "UNPAID", "fee_amount": "400.00" },
+      "m_id": "...", "title": "Ms1", "amount": "4000.00", "status": "COMPLETED",
+      "payment": { "p_id": "...", "status": "UNPAID", "fee_amount": "400.00", "total_amount": "4400.00" },
+      "permissions": { "allowedStatuses": [], "canUploadPayment": true }
+    },
+    {
+      "m_id": "...", "title": "Ms2", "amount": "8000.00", "status": "SUBMITTED",
+      "payment": null,
       "permissions": { "allowedStatuses": ["COMPLETED", "REJECTED"], "canUploadPayment": false }
     }
   ],
@@ -838,8 +873,8 @@ Each application in the owner's list carries its own permissions from `applicati
 
 | Viewer | Milestone actions | Contract actions |
 |---|---|---|
-| Client | Approve / reject `SUBMITTED` milestones | Review when `COMPLETED`, chat |
-| Provider | Start / mark **Done**, upload payment proof for `UNPAID`/`REJECTED` payments, sees the review | Chat |
+| Client | Approve / reject `SUBMITTED` milestones, upload payment proof for `UNPAID`/`REJECTED` payments | Review when `COMPLETED`, chat |
+| Provider | Start / mark **Done**, sees payment status and the review | Chat |
 | Admin | Any milestone transition in the table | Terminate / complete |
 
 `counterpart` is computed by the service: the provider for a client viewer and the client for a provider viewer. The frontend renders "the other party" without knowing roles.
@@ -881,8 +916,8 @@ flowchart LR
   D --> E[Milestone IN_PROGRESS → SUBMITTED ✓ Done]
   E -- client confirms --> F[Milestone COMPLETED<br/>Payment UNPAID]
   E -- client rejects --> ER[Milestone REJECTED] --> E
-  F -- provider uploads proof --> G[Payment PENDING_VERIFICATION]
-  G -- admin approves --> H[Payment COMPLETED]
+  F -- client pays amount + fee,<br/>uploads proof --> G[Payment PENDING_VERIFICATION]
+  G -- admin approves --> H[Payment COMPLETED<br/>platform pays provider outside app]
   G -- admin rejects --> GR[Payment REJECTED] --> G
   F -- last milestone --> K[Contract COMPLETED]
   K --> R[Client writes review<br/>avg_rating recomputed]
@@ -941,7 +976,9 @@ export const notify = ({ recipientId, type, message, link, attachTo }, db) =>
 | Invitation declined / accepted (by applying) | client | `INVITATION_STATUS` |
 | Milestone in progress / submitted | client | `MILESTONE_STATUS` |
 | Milestone completed / rejected | provider | `MILESTONE_STATUS` |
-| Payment approved / rejected | provider | `PAYMENT_STATUS` |
+| Payment due (milestone completed) | client | `PAYMENT_STATUS` |
+| Payment approved / rejected | client | `PAYMENT_STATUS` |
+| Payment approved (platform will pay you) | provider | `PAYMENT_STATUS` |
 | Docs approved / rejected | provider | `DOC_STATUS` |
 | Review written | provider | `NEW_REVIEW` |
 | New chat message (first unread) | counterpart | `NEW_MESSAGE` |
@@ -1013,7 +1050,7 @@ From the wireframes:
 | Provider home "Posts" | provider | `GET /posts` (open) and `GET /posts/recommended` |
 | Post details + Apply | provider | `GET /posts/:id`, `POST /posts/:id/applications` |
 | My invitations | provider | `GET /invitations`, `PATCH /invitations/:id/status`, apply via `POST /posts/:id/applications` |
-| Payment proof upload | provider | `GET /payments`, `POST /payments/:id/verification` |
+| Payment proof upload | client | `GET /payments`, `POST /payments/:id/verification` |
 | Review | client | `POST /contracts/:id/review`; provider reads `GET /reviews?providerId=me` |
 | Admin tabs | admins | see [§7.11](#711-admin-only-admin) |
 
@@ -1053,15 +1090,15 @@ Follow the existing `node:test` + `mock.module` setup ([tests/unit/authService.t
 
 ---
 
-## 15. Assumptions & Open Questions
+## 15. Business Rules
 
-Decisions this plan made that the team should confirm:
+These rules are confirmed and the rest of this plan follows them:
 
-1. **Payment direction**: provider pays the platform fee (`fee_percent`) and uploads the proof; client ↔ provider payment happens outside the app. If the **client** should upload the proof instead, only the route-level role and `paymentPolicy` change.
-2. **Milestone "done"** requires client confirmation (`SUBMITTED` → `COMPLETED`). If provider "done" should be final, make `SUBMITTED → COMPLETED` a `system` transition triggered immediately.
+1. **Payments**: the client pays everything (the provider's milestone amount **plus** the platform fee) and uploads the proof. We assume the client pays the platform, and the platform pays the provider itself. All actual payments happen outside the app; the app only tracks proofs and statuses.
+2. **Milestone "done"** requires client confirmation (`SUBMITTED` → `COMPLETED`).
 3. **Multiple hires per post**: accepting one application does not reject the others, because posts can need several trades. The client closes the post manually.
 4. **Moderators cannot change other admins' status**, and only super admins can manage admins.
 5. **Chat initiation**: clients can message any verified provider; providers can only message clients they have an application or invitation with.
-6. **Admins cannot read chats** (privacy). Add a read-only admin scope to `chatScopeFor` if moderation needs it.
-7. **Portfolio items come from completed contracts** unless optional schema change #7 is adopted.
+6. **Admins cannot read chats at all** (privacy). No admin role, moderator or super admin, can see chats or messages; `chatScopeFor` has no admin scope.
+7. **Portfolio items come from completed contracts** only (through `ContractPortfolio`).
 8. **Unverified providers** (`doc_status ≠ APPROVED`) are hidden from search and cannot apply. They can still edit their profile and upload docs.

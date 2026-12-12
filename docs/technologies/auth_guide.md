@@ -58,6 +58,7 @@ All routes are mounted under `/api/v1/auth`.
 | `POST /login` | `loginSchema` | Log in with email + password | `200` + cookies |
 | `POST /refresh` | — (reads `refreshToken` cookie) | Rotate the session | `200` + new cookies |
 | `POST /logout` | — (reads `refreshToken` cookie) | Revoke the session | `204`, cookies cleared |
+| `GET /me` | — (access-token auth) | Return the logged-in user's profile and `role` (plus `provider` block or `admin_role`) | `200`, login required |
 | `POST /request-password-reset` | `requestPasswordResetSchema` | Email a reset link | `200` (always) |
 | `POST /reset-password` | `resetPasswordSchema` | Set a new password using the emailed token | `200` |
 | `POST /change-password` | `changePasswordSchema` + access-token auth | Change the authenticated user's password and revoke all refresh sessions | `200`, login required |
@@ -122,7 +123,7 @@ Columns that matter for sign up:
 | `workers` | `hourly_rate`, `availability`, `experience` | `provider_id` |
 | `contracting_companies` | `name`, `rep_title`, `found_at` | `provider_id` |
 
-`email` and `phone_num` are `@unique` on `users`. Admin accounts and teams are **not** created through sign up.
+`email` and `phone_num` are `@unique` on `users`. Providers are only **workers** or **contracting companies**. Admin accounts are **not** created through sign up: the first super admin is seeded by `prisma/seed.js`, and a super admin creates the others with `POST /admin/admins` (see [the features plan, §3 and §7.11](../implementations/features_implementation_plan.md#3-roles--permission-model)).
 
 ### 3.2 — `refresh_tokens`
 
@@ -655,8 +656,20 @@ import { sendPasswordResetEmail } from '../utils/email.js';
 
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
-const issueSession = async (user, ip = null) => {
-  const accessToken = signAccessToken({ sub: user.u_id });
+// The account role comes from whichever subtype row exists for the user.
+const resolveUserRole = (user) => {
+  if (user.role) return user.role;
+  if (user.admin) return 'admin';
+  if (user.provider) return 'provider';
+  if (user.client) return 'client';
+  return null;
+};
+
+const issueSession = async (user, ip = null, explicitRole = null) => {
+  const role = explicitRole ?? resolveUserRole(user);
+  if (!role) throw new AppError('User account has no assigned role', 403);
+
+  const accessToken = signAccessToken({ sub: user.u_id, role });
   const { rawToken, tokenHash, expiresAt } = generateRefreshToken();
 
   await authRepo.createRefreshToken({
@@ -666,9 +679,11 @@ const issueSession = async (user, ip = null) => {
     ip_address: ip,
   });
 
-  return { accessToken, rawToken, expiresAt };
+  return { accessToken, rawToken, expiresAt, role };
 };
 ```
+
+The access token carries `{ sub, role }`, where `role` is the **account role** (`client`, `provider` or `admin`). The admin **sub-role** (`SUPER_ADMIN` / `MODERATOR`) is deliberately **not** put in the token; see [7.4](#74--auth-middleware-srcmiddlewaresauthmiddlewarejs).
 
 #### Sign up
 
@@ -702,7 +717,7 @@ export const signupClient = async (body, ip) => {
   await assertUserIsNew(body);
 
   const user = await authRepo.createClient(await buildUserData(body));
-  const session = await issueSession(user, ip);
+  const session = await issueSession(user, ip, 'client');
 
   return { user: { ...user, role: 'client' }, ...session };
 };
@@ -722,7 +737,7 @@ export const signupProvider = async (body, ip) => {
     subtype: body.provider_type,
     subtypeData: pick(body, subtypeFields),
   });
-  const session = await issueSession(user, ip);
+  const session = await issueSession(user, ip, 'provider');
 
   // Flatten the nested Prisma result into one `provider` object
   const { provider, ...userFields } = user;
@@ -964,10 +979,21 @@ export const allowedTo = (...allowedRoles) => {
 Usage:
 
 ```js
-router.post('/job-posts', verifyAuth, allowedTo('client'), createJobPost);
+router.post('/', verifyAuth, allowedTo('client'), createPost); // in routes/posts.js, mounted at /api/v1/posts
 ```
 
-> ⚠️ **Known gap:** `issueSession` currently signs the access token with only `{ sub: user.u_id }`, so `decoded.role` is `undefined` and **every `allowedTo(...)` check returns 403**. Before using `allowedTo`, add the role (`client` / `provider` / `admin`) to the token payload in `issueSession`, and include the role relations when loading the user in `refreshSession`.
+`issueSession` signs `role` into the access token (see [7.2](#72--service-srcservicesauthjs)), and `refreshSession` re-derives it from the user's role relations, so `allowedTo` works on every protected route.
+
+**Coarse vs fine checks.** `allowedTo` only answers "is this a client / provider / admin?". Ownership and state checks ("is this client the owner of this post?", "can this provider still withdraw?") belong in pure functions in `src/policies/`, called by services. See [the features plan, §2](../implementations/features_implementation_plan.md#2-core-design-rules-how-we-avoid-redundancy).
+
+**Admin sub-roles.** Admin-only routes add `requireAdminRole(...)` after `verifyAuth`. It loads the admin row from the DB on each request (so a demoted or banned admin loses access immediately) and sets `req.user.adminRole`:
+
+```js
+router.get('/stats', verifyAuth, requireAdminRole(ADMIN_ROLES.SUPER_ADMIN), getStats); // super admin only
+router.patch('/:userId/status', verifyAuth, requireAdminRole(), changeUserStatus);       // any admin
+```
+
+The full middleware is in [the features plan, §3.3](../implementations/features_implementation_plan.md#33-admin-sub-role-middleware).
 
 > Tip: You can also normalise `JsonWebTokenError` and `TokenExpiredError` in `errorHandlingMiddleware.js` if you ever verify tokens elsewhere.
 
@@ -1182,7 +1208,7 @@ A contracting company gets `name`, `rep_title` and `found_at` inside `provider` 
 
 > **Note:** `hourly_rate` comes back as a **string** (`"150"`) because Prisma returns `Decimal` columns as `Decimal` objects, which serialise to strings in JSON. `found_at` comes back as an ISO date string.
 
-> **Provider verification:** every new provider starts with `doc_status: "PENDING"`. Uploading verification documents (`provider_verification_docs`) is not part of sign up yet.
+> **Provider verification:** every new provider starts with `doc_status: "PENDING"`. Verification documents are uploaded after sign up with `POST /providers/me/docs`, and an admin approves or rejects them. Until `doc_status` is `APPROVED`, the provider is hidden from search and cannot apply to posts, but can still log in, edit their profile and upload docs (see [the features plan, §7.2 and §15](../implementations/features_implementation_plan.md#15-business-rules)).
 
 ### 8.3 — Login
 
@@ -1313,7 +1339,7 @@ Validation error example:
 - [ ] Both cookies use `httpOnly: true`, `sameSite: 'strict'`, `secure: true` in production, and `path: '/api/v1'`
 - [ ] Refresh token rotation + reuse detection enabled in `authService.refreshSession`
 - [ ] `JWT_ACCESS_SECRET` kept in `.env` (never committed)
-- [ ] Role added to the access token before any route relies on `allowedTo` (see 7.4)
+- [ ] Access token carries the account `role` (`client` / `provider` / `admin`) so `allowedTo` works; the admin sub-role is **not** in the token and is loaded from the DB by `requireAdminRole` (see 7.4)
 
 **Sign up**
 - [ ] Every sign up body passes through its Zod schema; unknown fields (`status`, `doc_status`, …) are stripped

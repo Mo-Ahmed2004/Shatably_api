@@ -2,7 +2,9 @@
 
 This guide walks through every step a backend developer follows to create a **new endpoint** in Shatably, from the Prisma schema change all the way to a Swagger-documented, validated API route.
 
-We will build a complete **Category** resource (`GET /api/categories/:id` and `POST /api/categories`) as a running example.
+We will build a complete **Category** resource (`GET /api/v1/categories/:id` and `POST /api/v1/categories`) as a running example. Category is a simple, public resource, so it skips authentication and policies. For a real Shatably module where access depends on **who** is asking (posts, applications, contracts…), also follow [Step 9](#step-9--protected--shared-resources-auth--policies) and the worked posts example in the [Features Implementation Plan, §6](features_implementation_plan.md#6-module-template-worked-example-posts).
+
+**Naming:** every layer uses the same file name for a module, matching the existing auth module (`routes/auth.js`, `controllers/auth.js`, `services/auth.js`, `repositories/auth.js`, `validations/authValidator.js`, `docs/yaml/auth.yaml`). All routers are mounted under `/api/v1`.
 
 ---
 
@@ -15,7 +17,7 @@ We will build a complete **Category** resource (`GET /api/categories/:id` and `P
 2. Repository (src/repositories/)
        │
        ▼
-3. Service (src/services/)
+3. Service (src/services/)  ──►  Policy (src/policies/)  ← only for protected resources (Step 9)
        │
        ▼
 4. Validation (src/validations/)
@@ -73,27 +75,29 @@ This runs `npx prisma migrate dev`, which:
 
 The repository is the **only layer** that imports `prisma` and touches the database.
 
-**`src/repositories/categoryRepository.js`**
+**`src/repositories/categories.js`**
 
 ```js
 import prisma from "../config/DBconnection.js";
 
-export const create = async (data) => {
-  return prisma.category.create({ data });
+// `db` defaults to the shared client; a service passes a transaction client instead
+export const create = async (data, db = prisma) => {
+  return db.category.create({ data });
 };
 
-export const findById = async (id) => {
-  return prisma.category.findUnique({ where: { id } });
+export const findById = async (id, db = prisma) => {
+  return db.category.findUnique({ where: { id } });
 };
 
-export const findAll = async () => {
-  return prisma.category.findMany({ orderBy: { name: "asc" } });
+export const findAll = async (db = prisma) => {
+  return db.category.findMany({ orderBy: { name: "asc" } });
 };
 ```
 
 **Rules:**
-- One repository file per resource (`categoryRepository.js`, `userRepository.js`, etc.).
+- One repository file per resource (`repositories/categories.js`, `repositories/auth.js`, etc.).
 - Functions take plain JavaScript objects — never `req`, `res`, or Zod schemas.
+- Every function accepts an optional `db` argument (default `prisma`) so services can group several writes in one transaction with `runInTransaction` from `repositories/transaction.js`.
 - Return raw Prisma results — no formatting, no error handling.
 
 ---
@@ -102,10 +106,10 @@ export const findAll = async () => {
 
 The service contains **business logic** and throws operational errors when something is wrong.
 
-**`src/services/categoryService.js`**
+**`src/services/categories.js`**
 
 ```js
-import * as categoryRepository from "../repositories/categoryRepository.js";
+import * as categoryRepository from "../repositories/categories.js";
 import { NotFoundError } from "../utils/customError.js";
 
 export const createCategory = async (categoryData) => {
@@ -172,10 +176,10 @@ export const categoryIdSchema = z.object({
 
 Controllers are **thin** — they call the service and format the HTTP response.
 
-**`src/controllers/categoryController.js`**
+**`src/controllers/categories.js`**
 
 ```js
-import * as categoryService from "../services/categoryService.js";
+import * as categoryService from "../services/categories.js";
 
 export const createCategory = async (req, res) => {
   const category = await categoryService.createCategory(req.body);
@@ -203,7 +207,7 @@ Express 5 automatically catches any rejected promise from an `async` handler and
 
 The route **wires** the validation middleware and the controller together.
 
-**`src/routes/categoryRoutes.js`**
+**`src/routes/categories.js`**
 
 ```js
 import { Router } from "express";
@@ -216,7 +220,7 @@ import {
   createCategory,
   getCategoryById,
   getAllCategories,
-} from "../controllers/categoryController.js";
+} from "../controllers/categories.js";
 
 const router = Router();
 
@@ -240,25 +244,25 @@ export default router;
 Open `src/app.js` and add one line in the routes section:
 
 ```js
-import categoryRouter from './routes/categoryRoutes.js';
+import categoryRouter from './routes/categories.js';
 
 // inside the routes section:
-app.use('/api/categories', categoryRouter);
+app.use('/api/v1/categories', categoryRouter);
 ```
 
 The route is now live. Test it:
 
 ```bash
 # Create a category
-curl -X POST http://localhost:3000/api/categories \
+curl -X POST http://localhost:3000/api/v1/categories \
   -H "Content-Type: application/json" \
   -d '{"name": "Electronics", "description": "Gadgets and devices"}'
 
 # Get by ID
-curl http://localhost:3000/api/categories/1
+curl http://localhost:3000/api/v1/categories/1
 
 # Trigger a validation error
-curl -X POST http://localhost:3000/api/categories \
+curl -X POST http://localhost:3000/api/v1/categories \
   -H "Content-Type: application/json" \
   -d '{"name": "X"}'
 ```
@@ -273,7 +277,7 @@ Swagger YAML files live in `docs/yaml/`. Create one per resource.
 
 ```yaml
 paths:
-  /api/categories:
+  /api/v1/categories:
     get:
       tags: [Categories]
       summary: List all categories
@@ -332,7 +336,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationError"
 
-  /api/categories/{id}:
+  /api/v1/categories/{id}:
     get:
       tags: [Categories]
       summary: Get a category by ID
@@ -404,15 +408,57 @@ Swagger picks this up automatically because `src/config/Swagger.js` already scan
 
 ---
 
+## Step 9 — Protected & Shared Resources (Auth + Policies)
+
+Categories are public, but most Shatably resources are not: a client, a provider and an admin open the **same** post, contract or payment screen and must see and do different things. These resources add four things on top of Steps 1–8 (full rules in the [Features Implementation Plan, §2](features_implementation_plan.md#2-core-design-rules-how-we-avoid-redundancy)):
+
+**1. Route: coarse checks only.** `verifyAuth` sets `req.user = { u_id, role }`. `allowedTo(...)` restricts by account role, and `requireAdminRole(...)` by admin sub-role. One router per resource, never one per role.
+
+```js
+router.post("/", verifyAuth, allowedTo("client"), validate({ body: createPostSchema }), createPost);
+router.get("/:postId", verifyAuth, validate({ params: postIdParams }), getPost); // every role
+```
+
+**2. Controller: pass the viewer.**
+
+```js
+export const getPost = async (req, res) => {
+  const result = await postService.getPost(req.user, req.params.postId);
+  res.json({ status: "success", data: result });
+};
+```
+
+**3. Policy: fine checks as pure functions** in `src/policies/<module>.js` (no DB, no `req`/`res`): `relationTo`, `canView`, `permissionsFor`, `scopeFor`. Status changes are checked against the single `TRANSITIONS` table in `src/policies/transitions.js`.
+
+**4. Service: load, ask the policy, return `permissions`.**
+
+```js
+export const getPost = async (viewer, postId) => {
+  const post = await postRepo.findById(postId);
+  if (!post || !postPolicy.canView(viewer, post)) throw new NotFoundError("Post"); // 404, not 403
+  return { post, permissions: postPolicy.permissionsFor(viewer, post) };
+};
+```
+
+| Situation | Status code |
+| :--- | :--- |
+| Viewer may not see the record | `404` (don't confirm it exists) |
+| Viewer can see it but may not do this action | `403` |
+| Action not allowed from the current status | `409` |
+
+Write a table-driven unit test for every policy file (`tests/unit/<module>Policy.test.js`); policies are the highest-value tests.
+
+---
+
 ## Full Request Lifecycle — What Happens at Runtime
 
-Here is exactly what happens when a client sends `POST /api/categories`:
+Here is exactly what happens when a client sends `POST /api/v1/categories`:
 
 ```
-Client sends POST /api/categories { "name": "  Electronics  " }
+Client sends POST /api/v1/categories { "name": "  Electronics  " }
        │
        ▼
-  1. Express matches route → POST /api/categories
+  1. Express matches route → POST /api/v1/categories
        │
        ▼
   2. pinoHttp middleware logs the incoming request
@@ -468,14 +514,15 @@ Use this every time you add a new resource or endpoint:
 
 - [ ] **Model** — Add/update model in `prisma/schema.prisma`
 - [ ] **Migrate** — Run `npm run prisma:migrate` and review the generated SQL
-- [ ] **Repository** — Create `src/repositories/<resource>Repository.js`
-- [ ] **Service** — Create `src/services/<resource>Service.js` (throw `AppError`/`NotFoundError`)
-- [ ] **Validator** — Create `src/validations/<resource>Validator.js` (Zod schemas)
-- [ ] **Controller** — Create `src/controllers/<resource>Controller.js` (thin, no `try/catch`)
-- [ ] **Route** — Create `src/routes/<resource>Routes.js` (wire `validate()` + controller)
-- [ ] **Register** — Import and mount the router in `src/app.js`
+- [ ] **Repository** — Create `src/repositories/<resource>.js`
+- [ ] **Service** — Create `src/services/<resource>.js` (throw `AppError`/`NotFoundError`; take `viewer` first for protected resources)
+- [ ] **Policy** — For protected resources, create `src/policies/<resource>.js` and add any status machine to `policies/transitions.js`
+- [ ] **Validator** — Create `src/validations/<resource>Validator.js` (Zod schemas; reuse `validations/common.js`)
+- [ ] **Controller** — Create `src/controllers/<resource>.js` (thin, no `try/catch`, passes `req.user` as `viewer`)
+- [ ] **Route** — Create `src/routes/<resource>.js` (wire `verifyAuth` / `allowedTo` / `requireAdminRole` + `validate()` + controller)
+- [ ] **Register** — Import and mount the router under `/api/v1` in `src/app.js`
 - [ ] **Swagger** — Create `docs/yaml/<resource>.yaml` for API documentation
-- [ ] **Test** — Run manual or automated tests against the endpoint
+- [ ] **Test** — Add `tests/unit/<resource>Policy.test.js`, `<resource>Service.test.js`, `<resource>Routes.test.js` (and integration tests where needed)
 
 ---
 
@@ -490,16 +537,20 @@ Shatably/
 │   │   ├── DBconnection.js        ← Prisma singleton + connect/disconnect
 │   │   └── Swagger.js             ← Swagger/OpenAPI config
 │   ├── repositories/
-│   │   └── categoryRepository.js  ← database queries (Step 2)
+│   │   └── categories.js          ← database queries (Step 2)
 │   ├── services/
-│   │   └── categoryService.js     ← business logic (Step 3)
+│   │   └── categories.js          ← business logic (Step 3)
+│   ├── policies/
+│   │   ├── transitions.js         ← every status machine, defined once (Step 9)
+│   │   └── <module>.js            ← pure permission rules (Step 9)
 │   ├── validations/
 │   │   └── categoryValidator.js   ← Zod schemas (Step 4)
 │   ├── controllers/
-│   │   └── categoryController.js  ← HTTP handlers (Step 5)
+│   │   └── categories.js          ← HTTP handlers (Step 5)
 │   ├── routes/
-│   │   └── categoryRoutes.js      ← Express routes (Step 6)
+│   │   └── categories.js          ← Express routes (Step 6)
 │   ├── middlewares/
+│   │   ├── authMiddleware.js      ← verifyAuth, allowedTo, requireAdminRole (Step 9)
 │   │   ├── validatorMiddleware.js  ← reusable Zod validation factory
 │   │   └── errorHandlingMiddleware.js ← global error handler
 │   ├── utils/

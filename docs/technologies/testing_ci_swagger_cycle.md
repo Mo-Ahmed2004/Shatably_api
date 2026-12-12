@@ -8,9 +8,10 @@ This guide explains **how** and **why** Swagger documentation, Node.js tests (`n
 
 Right now in Shatably:
 
-- **Swagger is wired up:** `swagger-jsdoc` and `swagger-ui-express` are installed, `src/config/Swagger.js` scans `./docs/yaml/**/*.yaml`, and `src/app.js` serves Swagger UI at `/api-docs`. (`docs/yaml/` is still empty.)
-- **Auth endpoints are implemented:** All 7 routes in `src/routes/auth.js` (`/signup/client`, `/signup/provider`, `/login`, `/refresh`, `/logout`, `/request-password-reset`, `/reset-password`) work across `validations/`, `controllers/`, `services/`, and `repositories/`.
-- **Testing & CI folders are ready to populate:** `tests/` is empty (no `test` script in `package.json` yet) and `.github/workflows/` does not exist yet.
+- **Swagger is wired up:** `swagger-jsdoc` and `swagger-ui-express` are installed, `src/config/Swagger.js` scans `./docs/yaml/**/*.yaml`, and `src/app.js` serves Swagger UI at `/api-docs`. `docs/yaml/auth.yaml` documents the auth module.
+- **Auth endpoints are implemented:** All 9 routes in `src/routes/auth.js` (`/signup/client`, `/signup/provider`, `/login`, `/refresh`, `/logout`, `/me`, `/request-password-reset`, `/reset-password`, `/change-password`) work across `validations/`, `controllers/`, `services/`, and `repositories/`.
+- **Tests & CI exist for auth:** `tests/unit/` (validator, utils, middleware, service, routes, Swagger) and `tests/integration/auth.integration.test.js`, run by `.github/workflows/ci.yml`.
+- **Next modules:** the remaining features (posts, applications, contracts, payments, …) follow the [Features Implementation Plan](../implementations/features_implementation_plan.md), whose testing strategy (§14) adds **policy** tests and a full hiring-flow integration test on top of this cycle.
 
 Think of the remaining cycle as three questions answered automatically on every change:
 
@@ -20,7 +21,7 @@ Think of the remaining cycle as three questions answered automatically on every 
 
 ```text
   [1. Code + Prisma Schema]
-      Model / Migrations / MVC layers (auth endpoints done)
+      Model / Migrations / MVC layers + policies (auth endpoints done)
              │
              ▼
   [2. Swagger Documentation (docs/yaml/)]
@@ -28,7 +29,7 @@ Think of the remaining cycle as three questions answered automatically on every 
              │
              ▼
   [3. Node Tests (node --test)]
-      ├── Unit tests       (Zod rules, helpers, middlewares, mocked services)
+      ├── Unit tests       (policies, Zod rules, helpers, middlewares, mocked services)
       ├── Swagger check    (YAML parses cleanly & covers existing routes)
       └── Integration      (app.js + dedicated test PostgreSQL DB — never production)
              │
@@ -68,7 +69,7 @@ Swagger is already installed and mounted in `src/app.js` (`/api-docs`), waiting 
 
 ### How Swagger Connects to the Cycle
 
-1. **Contract for consumers & reviewers:** Writing `docs/yaml/auth.yaml` exposes all 8 auth routes in the browser UI (`/api-docs`), including request schemas, cookie behavior (`accessToken` and `refreshToken` `HttpOnly` cookies), and `400`/`401`/`403`/`404`/`409` error structures.
+1. **Contract for consumers & reviewers:** Writing `docs/yaml/auth.yaml` exposes all 9 auth routes in the browser UI (`/api-docs`), including request schemas, cookie behavior (`accessToken` and `refreshToken` `HttpOnly` cookies), and `400`/`401`/`403`/`404`/`409` error structures.
 2. **Test input, not just static docs:** Once `docs/yaml/auth.yaml` exists, your test suite can verify that every YAML file parses cleanly and that every route mounted in Express has a matching OpenAPI entry.
 
 ### What to Document for Auth
@@ -107,14 +108,17 @@ Shatably runs on Node.js with ESM (`"type": "module"` in `package.json`). Node's
 
 2. **Split `tests/` into two clear tiers:**
    - **`tests/unit/` (fast, isolated, no DB):**
+     - **Policies (`<module>Policy.test.js`) — highest value:** Policies in `src/policies/` are pure functions, so they need no mocks. Write one table-driven test per policy file covering every row of the permission matrix and every transition in `TRANSITIONS` with each actor (owner, applicant, admin, unrelated user).
      - **Validators (`authValidator.js`):** Test valid/invalid inputs, trimming/lowercasing, discriminated unions (`worker` vs `contracting_company`), and duplicate `trades`.
      - **Utilities & Middlewares (`token.js`, `authMiddleware.js`):** Test JWT signing/verification, SHA-256 hashing, missing/expired `accessToken` cookies (`401`), and `allowedTo()` role checks (`403`).
-     - **Services (`services/auth.js`):** Use `mock.module()` (registered before importing the service) to stub `repositories/auth.js` and `utils/email.js` so business logic—like duplicate `409` checks, inactive user `403`, and refresh-token reuse detection—runs purely in memory.
+     - **Services (`services/auth.js`):** Use `mock.module()` (registered before importing the service) to stub `repositories/auth.js` and `utils/email.js` so business logic—like duplicate `409` checks, inactive user `403`, and refresh-token reuse detection—runs purely in memory. For feature modules, also stub `repositories/transaction.js` (`runInTransaction: (fn) => fn({})`) and assert not found / hidden → `404`, wrong actor → `403`, wrong state → `409`, and that side effects (contract created, notification sent, rating recomputed) were called.
+     - **Routes (`<module>Routes.test.js`):** Check the wiring: `verifyAuth`, `allowedTo`, `requireAdminRole`, and validation `400`s (same style as `authRoutes.test.js`).
      - **Swagger Contract (`swagger.test.js`):** Run `swaggerJsdoc` with `failOnErrors: true`, assert all auth paths exist in `spec.paths`, and confirm `GET /api-docs/` responds with `200` on an ephemeral `http.createServer(app)` port.
    - **`tests/integration/` (real HTTP + isolated test PostgreSQL — never production):**
      - Here "real PostgreSQL" means an **actual PostgreSQL server** (as opposed to a mocked JavaScript object), running on a **separate, disposable test database** (such as a local `shatably_test` DB via `.env.test`, or a temporary Postgres container in GitHub Actions) — **never** your production database.
      - Imports `src/app.js` (which configures Express without calling `app.listen()`, unlike `src/server.js`), starts it on port `0`, sends real `fetch()` requests, checks `Set-Cookie` headers (`accessToken`, `refreshToken`), verifies rows in the test DB, cleans tables between tests, and calls `disconnectDB()` at the end.
      - Stub `transporter.sendMail` (from `src/utils/email.js`) so password-reset tests never try to reach an external SMTP server.
+     - **Hiring flow (`hiringFlow.integration.test.js`):** once the feature modules exist, run the full flow from the plan's §9.1 end to end: post → apply → accept (contract) → milestone done → client confirms (payment created) → client uploads proof → admin approves → contract completed → review.
 
 ---
 
@@ -152,8 +156,8 @@ This guarantees that broken auth behavior, failing migrations, or malformed Swag
 
 Repeat these steps for `auth` now and for every new endpoint you build next:
 
-- [ ] **Schema & MVC:** Update `prisma/schema.prisma`, run `npm run prisma:migrate`, and implement repository → service → validator → controller → route → `src/app.js`.
-- [ ] **Swagger:** Document the endpoints in `docs/yaml/<resource>.yaml` (`auth.yaml` first) and preview at `http://localhost:3000/api-docs`.
-- [ ] **Node Tests:** Add unit tests + Swagger path check in `tests/unit/`, and HTTP/DB flow tests in `tests/integration/`.
+- [ ] **Schema & MVC:** Update `prisma/schema.prisma`, run `npm run prisma:migrate`, and implement repository → service (+ policy) → validator → controller → route → `src/app.js` (see [request_lifecycle.md](../implementations/request_lifecycle.md)).
+- [ ] **Swagger:** Document the endpoints in `docs/yaml/<resource>.yaml` (one file per router) and preview at `http://localhost:3000/api-docs`.
+- [ ] **Node Tests:** Add policy, service, route and validator tests + Swagger path check in `tests/unit/`, and HTTP/DB flow tests in `tests/integration/`.
 - [ ] **Local Verify:** Run `npm test` (and `npm run test:integration` against your local test DB).
 - [ ] **PR & Workflow:** Push your branch, open a PR to `main`, and verify all GitHub Actions checks (Prisma generate/deploy, Swagger validation, Node unit & integration tests) pass before merging.
