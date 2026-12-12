@@ -17,7 +17,8 @@ This phase adds **no new public endpoints**. It builds the shared pieces every m
 
 - One Prisma migration with every change from main plan §4 (additions **and** removed tables).
 - `prisma/seed.js`: creates the first super admin.
-- Shared utils: `constants.js`, `pagination.js`, `object.js`, `storage.js`.
+- Shared utils: `constants.js`, `pagination.js`, `object.js`, `storage.js` (backed by **Neon Object Storage**, see §4.4).
+- `config/storage.js`: the S3 client for Neon Object Storage (new dependencies `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`).
 - `validations/common.js`, filled with the field rules moved out of `authValidator.js`.
 - `repositories/transaction.js`, `policies/transitions.js`.
 - `requireAdminRole`, `resolveMe` (in `authMiddleware.js`).
@@ -93,7 +94,7 @@ Review the rest of the generated SQL: `DROP TABLE "team_members"`, `"teams"` and
 ### 3.4 Seed: `prisma/seed.js`
 
 - Register it in [prisma7.config.ts](../../../prisma7.config.ts): `migrations: { path: 'prisma/migrations', seed: 'node --env-file-if-exists=.env prisma/seed.js' }`.
-- New `.env.example` keys: `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_FNAME`, `SEED_ADMIN_LNAME`, `SEED_ADMIN_PHONE`, `SEED_ADMIN_CITY`, `PLATFORM_FEE_PERCENT=10`, `UPLOAD_DIR=uploads`.
+- New `.env.example` keys: `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_FNAME`, `SEED_ADMIN_LNAME`, `SEED_ADMIN_PHONE`, `SEED_ADMIN_CITY`, `PLATFORM_FEE_PERCENT=10`. The storage keys are listed in §4.4.
 - Behaviour: **idempotent**. `prisma.user.upsert({ where: { email } , update: {}, create: { ...userData, admin: { create: { role: 'SUPER_ADMIN' } } } })`. Hash the password with `hashPassword` from `src/utils/password.js`. Reuse `src/config/DBconnection.js` and call `disconnectDB()` at the end. The script fails with a clear message if a `SEED_ADMIN_*` variable is missing, and never logs the password.
 
 ---
@@ -124,6 +125,15 @@ export const UPLOADS = Object.freeze({
   MAX_DOCS_PER_UPLOAD: 5,
 });
 export const RECOMMENDED_POSTS_LIMIT = 20;
+export const STORAGE = Object.freeze({
+  SIGNED_URL_TTL_SECONDS: Number(process.env.STORAGE_SIGNED_URL_TTL_SECONDS) || 300, // Neon max is 7 days
+  FOLDERS: Object.freeze({
+    POST_PHOTOS: 'post-photos',          // public bucket
+    PORTFOLIO: 'portfolio',              // public bucket
+    PROVIDER_DOCS: 'provider-docs',      // private bucket
+    PAYMENT_PROOFS: 'payment-proofs',    // private bucket
+  }),
+});
 ```
 
 ### 4.2 `pagination.js`
@@ -137,16 +147,95 @@ export const pageMeta = ({ page, limit }, total) => ({ page, limit, total, pages
 
 `pick(obj, keys)`, moved unchanged from `services/auth.js`.
 
-### 4.4 `storage.js`: the only file that knows where files live
+### 4.4 File storage: Neon Object Storage
+
+All uploaded files (post photos, portfolio images, provider verification docs, payment proofs) are stored in **[Neon Object Storage](https://neon.com/docs/storage/overview)**, an S3-compatible store that lives inside the Neon project. Nothing is written to the server's disk, and nothing is served by Express.
+
+#### Neon facts this design relies on
+
+- Neon speaks a subset of the S3 API. It is used through the AWS SDK v3 with **path-style addressing** (`forcePathStyle: true`) and SigV4.
+- Credentials are **branch-scoped**, and each Neon branch has its **own endpoint and its own buckets**. A test branch therefore gets isolated storage.
+- A bucket is either `private` (default: every read needs a credential or a presigned URL) or `public_read` (anonymous reads, credentialed writes). **The access level cannot be changed after creation.**
+- Public object URL: `${AWS_ENDPOINT_URL_S3}/<bucket>/<key>`. There is no CDN.
+- Presigned GET/PUT URLs are supported, valid for up to 7 days.
+- Neon may answer `503 SlowDown`. The SDK's default retry (3 attempts with backoff) handles it.
+
+#### One-time setup (per Neon branch: dev, test, prod)
+
+```sh
+neon buckets create shatably-public --access-level public_read   # post photos, portfolio images
+neon buckets create shatably-private                              # provider docs, payment proofs (private by default)
+neon credentials create --scope storage:read --scope storage:write
+neon env pull --file .env.neon   # writes the AWS_* variables; copy them into .env, then delete .env.neon
+```
+
+#### Environment variables
+
+| Variable | Source | Example |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID` | credential `token_id` | `nak_live_…` |
+| `AWS_SECRET_ACCESS_KEY` | credential `s3_secret_access_key` (shown **once**) | `nsk_live_…` |
+| `AWS_ENDPOINT_URL_S3` | branch storage endpoint | `https://br-xxxx.storage.c-2.us-east-2.aws.neon.tech` |
+| `AWS_REGION` | project region | `us-east-2` |
+| `STORAGE_PUBLIC_BUCKET` | our naming | `shatably-public` |
+| `STORAGE_PRIVATE_BUCKET` | our naming | `shatably-private` |
+| `STORAGE_SIGNED_URL_TTL_SECONDS` | our setting | `300` |
+
+These are the standard AWS names, so any AWS SDK client in the app would pick them up. Shatably uses no other AWS service, so there is no conflict. Never commit real values: `.env` is git-ignored and `.env.example` holds placeholders. In CI, store them as GitHub Actions secrets.
+
+#### `src/config/storage.js`: the S3 client (third-party integration lives in `config/`)
+
+```js
+import { S3Client } from '@aws-sdk/client-s3';
+import logger from '../utils/logger.js';
+
+const REQUIRED = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_ENDPOINT_URL_S3', 'AWS_REGION', 'STORAGE_PUBLIC_BUCKET', 'STORAGE_PRIVATE_BUCKET'];
+
+export const s3Client = new S3Client({
+  region: process.env.AWS_REGION,
+  endpoint: process.env.AWS_ENDPOINT_URL_S3,
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+  },
+  forcePathStyle: true,                      // required by Neon
+  requestChecksumCalculation: 'WHEN_REQUIRED', // Neon docs: recent SDKs embed checksums in presigned PUTs, which breaks uploads
+});
+
+export const BUCKETS = Object.freeze({
+  public: process.env.STORAGE_PUBLIC_BUCKET,
+  private: process.env.STORAGE_PRIVATE_BUCKET,
+});
+
+// Called from server.js at startup (like connectDB): fail fast with a clear message
+export function assertStorageConfigured() {
+  const missing = REQUIRED.filter((key) => !process.env[key]);
+  if (missing.length) {
+    logger.error({ missing }, 'Neon Object Storage is not configured');
+    process.exit(1);
+  }
+}
+```
+
+`assertStorageConfigured()` is called in `server.js` only (not `app.js`), so unit tests that import `app.js` don't need storage variables.
+
+#### `src/utils/storage.js`: the only module that talks to the bucket
 
 | Function | Behaviour |
 |---|---|
-| `saveFile(buffer, { folder, originalName, visibility })` | Writes to `${UPLOAD_DIR}/${visibility}/${folder}/${uuid}${ext}` and returns `{ key }`, where `key` is the relative path. `visibility ∈ 'public' \| 'private'`. |
-| `deleteFile(key)` | Removes the file. Ignores `ENOENT` (logs at `debug`). |
-| `publicUrl(key)` | `/uploads/${key}` for public files. |
-| `privateFilePath(key)` | Absolute path for a private file. Only controllers that already passed a policy check may use it (with `res.sendFile`). Rejects keys containing `..` (throws `AppError('Invalid file key', 400)`). |
+| `saveFile(buffer, { folder, originalName, mimeType, visibility })` | `visibility ∈ 'public' \| 'private'` selects `BUCKETS[visibility]`. Key = `${folder}/${randomUUID()}${ext}` (the extension comes from `originalName`, lowercased; the user's file name is never used as the key). `PutObjectCommand({ Bucket, Key, Body: buffer, ContentType: mimeType })`. Returns `{ key }`. Logs `debug` `{ folder, visibility, key, size }`. |
+| `deleteFile(key, visibility)` | `DeleteObjectCommand`. S3 delete is idempotent; other failures are logged at `warn` and **not** rethrown (a leftover object must never fail the user's request). |
+| `deleteFiles(keys, visibility)` | Cleanup helper for rollbacks: `Promise.allSettled` of `deleteFile`. |
+| `publicUrl(key)` | `${AWS_ENDPOINT_URL_S3}/${BUCKETS.public}/${key}`, computed at read time. |
+| `signedReadUrl(key, { downloadName } = {})` | `getSignedUrl(s3Client, new GetObjectCommand({ Bucket: BUCKETS.private, Key: key, ...(downloadName && { ResponseContentDisposition: \`attachment; filename="${downloadName}"\` }) }), { expiresIn: STORAGE.SIGNED_URL_TTL_SECONDS })`. Only called **after** a policy check. |
 
-In `src/app.js`: `app.use('/uploads/public', express.static(path.join(UPLOAD_DIR, 'public')))`. **Never** serve `private/` statically. Add `uploads/` to `.gitignore`.
+**Rules**
+
+- **Store the object key, never a full URL**, in DB columns (`job_post_photos.photo_url`, `portfolio_item_images.image_url`, `provider_verification_docs.file_url`, `payments.verification_img`). Every Neon branch has a different endpoint, so stored URLs would break on branch, reset or move. Services turn keys into URLs with `publicUrl` / `signedReadUrl` when building responses.
+- **Public bucket** = content any logged-in user may see (post photos, portfolio images). **Private bucket** = provider docs and payment proofs. Never put a private file in the public bucket: its access level can't be changed later.
+- **Private file endpoints** (`GET /providers/:providerId/docs/:docId/file`, `GET /payments/:paymentId/verification`) check the policy, then answer **`302` redirect** to a short-lived presigned URL (`STORAGE_SIGNED_URL_TTL_SECONDS`, default 300). Files never pass through Express, and `<img src>` / download links keep working with cookie auth.
+- **Uploads stay server-side:** `multer.memoryStorage()` → validation (type, size, count) → `saveFile`. That keeps the MIME/size checks and the policy checks on the server. Presigned browser PUTs are a possible later optimisation, not part of this plan.
+- **Rollback:** a service that saves files and then fails its DB write calls `deleteFiles(keys)` before rethrowing. When a row is deleted, the service deletes its objects **after** the transaction commits.
 
 ---
 
@@ -286,7 +375,7 @@ export const notifyMany = (list, db) => Promise.all(list.map((n) => notify(n, db
 
 ### 9.2 `uploadMiddleware.js`
 
-As in main plan §11, but the limits come from `UPLOADS` in constants. Export `uploadImage(field)`, `uploadImages(field, maxCount)` and `uploadDocs(field, maxCount)`. Unsupported type → `AppError('Unsupported file type. Allowed: <list>', 400)`.
+As in main plan §11, but the limits come from `UPLOADS` in constants. Multer uses **`memoryStorage()` only** (never `diskStorage`): it validates type, size and count, and leaves `req.file(s).buffer` for the service, which passes it to `saveFile` (Neon). The middleware never uploads by itself, because the upload must happen only after the service's policy checks pass. Export `uploadImage(field)`, `uploadImages(field, maxCount)` and `uploadDocs(field, maxCount)`. Unsupported type → `AppError('Unsupported file type. Allowed: <list>', 400)`.
 
 ### 9.3 `errorHandlingMiddleware.js`
 
@@ -296,7 +385,7 @@ Add `handleMulterError`: `err.name === 'MulterError'` → `LIMIT_FILE_SIZE` → 
 
 ## 10. Controllers / Routes / `app.js`
 
-There are no new controllers or routes. `app.js` only gets the `/uploads/public` static mount (§4.4).
+There are no new controllers or routes, and `app.js` is unchanged: files are served by Neon (public URLs or presigned URLs), not by Express. `server.js` calls `assertStorageConfigured()` next to `connectDB()`.
 
 ---
 
@@ -309,7 +398,8 @@ There are no new controllers or routes. `app.js` only gets the `/uploads/public`
 | `transitionsPolicy.test.js` | Table-driven: every `from → to` in `TRANSITIONS` succeeds for each listed actor and throws 403 for every other actor in `ACTORS`. A non-existent transition throws 409 with the descriptive message. `from === to` throws 409 `Already X`. `allowedNextStatuses` returns the exact lists. |
 | `commonValidator.test.js` | `uuidParams` rejects non-UUIDs with `'<name> must be a valid id'`. `paginationQuery` defaults to `{ page: 1, limit: 20 }`, coerces strings and caps at 100. `statusBody(UserStatus)` accepts only enum values and trims `reason` (max 500). `positiveMoney` and `dateField` coerce strings. |
 | `authValidator.test.js` | **Unchanged and still green** (proves the move). |
-| `utils.test.js` | `toPage`, `pageMeta` (`pages` rounding, `total = 0`), `pick`, and `privateFilePath` rejecting `..`. |
+| `utils.test.js` | `toPage`, `pageMeta` (`pages` rounding, `total = 0`), `pick`. |
+| `storage.test.js` | `mock.module('../../src/config/storage.js')` with a fake `s3Client.send`. `saveFile` picks the bucket from `visibility`, generates a UUID key under the folder (never the original file name) and sets `ContentType`. `deleteFile` swallows and logs errors. `publicUrl` = endpoint/bucket/key. `signedReadUrl` uses the private bucket and `STORAGE.SIGNED_URL_TTL_SECONDS` (mock `@aws-sdk/s3-request-presigner`). `assertStorageConfigured` exits when a variable is missing. |
 | `adminMiddleware.test.js` | `requireAdminRole`: non-admin → 403; inactive or missing admin → 403; role mismatch → 403; match → `next()` with `req.user.adminRole` set. `resolveMe` replaces only the literal `me`. |
 | `notificationsService.test.js` | `notify` creates with `recipient_id`, calls `attach` only when `attachTo` is given, passes `db` through. `notifyMany` creates N. |
 | `uploadMiddleware.test.js` | Wrong MIME → 400 message; oversized file → 400 `'File is too large'` through the error handler. |
@@ -323,6 +413,8 @@ There are no new controllers or routes. `app.js` only gets the `/uploads/public`
 - `notify()` with the real DB creates a row with `recipient_id` and `type`, and `attachTo` updates `job_applications.noti_id`.
 - `requireAdminRole` with a real `Admin { role: SUPER_ADMIN }` row passes, and with the user `SUSPENDED` it returns 403.
 - Seed: running the seed twice leaves exactly one super admin with that email.
+
+**Storage in integration tests.** CI runs PostgreSQL in a container, not on Neon, so integration tests must not need a real bucket. Add `tests/integration/helpers/fakeStorage.js`, which stubs `s3Client.send` with `mock.method(s3Client, 'send', …)` (the same technique as the `transporter.sendMail` stub) and an in-memory `Map` keyed by `Bucket/Key`. `PutObject` stores the object, `DeleteObject` removes it, and `GetObject` returns it. Tests assert objects exist or are deleted through that map. Presigned URLs are signed locally by the SDK (no `send` call), so the helper also sets dummy `AWS_*` / `STORAGE_*` variables (e.g. endpoint `https://storage.test.local`) before importing `app.js`; tests check the `Location` URL without following it. A separate opt-in smoke test (`storage.neon.integration.test.js`, skipped unless `STORAGE_E2E=1`) uploads, presigns, fetches and deletes one object against a **dedicated Neon test branch**, so the real Neon configuration (`forcePathStyle`, checksum setting) is verified without touching dev or prod buckets.
 
 ---
 
@@ -342,7 +434,8 @@ Change `admin_role` in `auth.yaml` only if needed (it is already `enum: [SUPER_A
 ## 13. Verification & Definition of Done
 
 ```sh
-npm install multer
+npm install multer @aws-sdk/client-s3 @aws-sdk/s3-request-presigner
+# one-time per Neon branch: create the two buckets + a storage credential (§4.4), then copy the values from `neon env pull --file .env.neon` into `.env`
 npm run prisma:migrate          # applies phase0_foundations locally
 npm run prisma:generate
 npm run prisma:seed             # twice: still one super admin
@@ -354,5 +447,7 @@ npm run test:integration
 - [ ] All existing auth unit + integration tests pass **without modification**.
 - [ ] No `'client'`, `'provider'`, `'admin'` or `'SUPER_ADMIN'` literals remain in `src/` outside `constants.js`.
 - [ ] `common.js` holds every shared field rule; `authValidator.js` no longer defines its own copies.
-- [ ] `multer` added to `dependencies`; `uploads/` git-ignored; README dependency table updated.
+- [ ] `multer`, `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` added to `dependencies`; README dependency table updated.
+- [ ] `shatably-public` (`public_read`) and `shatably-private` (`private`) buckets exist on the dev branch; the storage keys are in `.env` (real values) and `.env.example` (placeholders); CI has them as secrets for the opt-in Neon smoke test.
+- [ ] No file is written to local disk and no static `/uploads` route exists; DB columns store object keys only.
 - [ ] Self-review checklist of ImplementationRules §10.2 completed; PR opened with the CI-summary markers intact.

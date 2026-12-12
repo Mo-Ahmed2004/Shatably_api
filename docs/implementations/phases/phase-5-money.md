@@ -32,7 +32,7 @@
 - Extend `repositories/payments.js` (created in Phase 4 with `create`).
 - `utils/money.js` (`feeAmount`, `totalAmount`, `formatMoney`), `PLATFORM_FEE_PERCENT`.
 - `relationToContract` from `policies/contracts.js`: a payment's parties are its contract's parties. **Reuse it**; don't re-derive client/provider in a new way.
-- `uploadImage`, `saveFile` / `deleteFile` / `privateFilePath` (Phase 0).
+- `uploadImage`, `saveFile` / `deleteFile` / `signedReadUrl` (Phase 0). Proofs go to the **private** Neon bucket (`STORAGE.FOLDERS.PAYMENT_PROOFS`); `payments.verification_img` stores the object **key**.
 - `TRANSITIONS.payment`, `assertTransition`, `runInTransaction`, `notify`.
 
 ---
@@ -108,8 +108,8 @@ Logger: `module: 'payments'`.
 | Function | Behaviour |
 |---|---|
 | `listPayments(viewer, query)` | Scope wins. Each item: `p_id`, `status`, `created_at`, `fee_percent`, `milestone { m_id, title, amount }`, post title, `contract_id`, `fee_amount`, `total_amount` (strings with 2 decimals), `permissions`. **Never** return `verification_img` paths; return `hasProof: Boolean(verification_img)`. |
-| `uploadProof(viewer, paymentId, file)` | No file → 400 `'Upload one proof-of-payment image'`. Load + `canViewPayment` (404). Not the client → 403 `'Only the client can upload payment proof'`. Status ∉ `UNPAID, REJECTED` → 409 `'Proof can only be uploaded for unpaid or rejected payments'`. `assertTransition('payment', from, 'PENDING_VERIFICATION', ACTORS.SYSTEM)`. `saveFile(..., { folder: 'payment-proofs', visibility: 'private' })`. `setProofGuarded` (count 0 → delete the new file → 409 `'Payment status was changed by someone else, reload and try again'`). After success, delete the **previous** proof file if there was one. Log `info` `{ clientId, paymentId }` `'Payment proof uploaded'`. No admin notification (the admin tab lists `PENDING_VERIFICATION`). |
-| `getProofFile(viewer, paymentId)` | Load (404). `canViewProof` false → 404 (the provider can't learn the file exists). No `verification_img` → 404 `NotFoundError('Payment proof')`. Returns `privateFilePath(verification_img)`. |
+| `uploadProof(viewer, paymentId, file)` | No file → 400 `'Upload one proof-of-payment image'`. Load + `canViewPayment` (404). Not the client → 403 `'Only the client can upload payment proof'`. Status ∉ `UNPAID, REJECTED` → 409 `'Proof can only be uploaded for unpaid or rejected payments'`. `assertTransition('payment', from, 'PENDING_VERIFICATION', ACTORS.SYSTEM)`. `saveFile(buffer, { folder: STORAGE.FOLDERS.PAYMENT_PROOFS, originalName, mimeType, visibility: 'private' })`. `setProofGuarded` (count 0 → `deleteFile(newKey, 'private')` → 409 `'Payment status was changed by someone else, reload and try again'`). After success, `deleteFile(previousKey, 'private')` if there was a previous proof. Log `info` `{ clientId, paymentId }` `'Payment proof uploaded'`. No admin notification (the admin tab lists `PENDING_VERIFICATION`). |
+| `getProofFile(viewer, paymentId)` | Load (404). `canViewProof` false → 404 (the provider can't learn the file exists). No `verification_img` → 404 `NotFoundError('Payment proof')`. Returns `signedReadUrl(verification_img)` (presigned, valid `STORAGE_SIGNED_URL_TTL_SECONDS`). |
 | `reviewPayment(viewer, paymentId, { status, reason })` | Load (404). `assertTransition('payment', from, status, ACTORS.ADMIN)` (covers `PENDING_VERIFICATION → COMPLETED/REJECTED` and the admin correction `COMPLETED → REJECTED`). In `runInTransaction`: `reviewGuarded` (count 0 → 409) + `REVIEW_EFFECTS[status]`. Log `info` `{ adminId, paymentId, from, to }` `'Payment reviewed'`. |
 
 **`REVIEW_EFFECTS`** (same `tx`)
@@ -137,7 +137,7 @@ export const paymentStatusSchema = statusBody(PaymentStatus)
 
 ## 8. Controller: `controllers/payments.js`
 
-`listPayments`, `uploadProof` (`req.file`, returns `{ payment }`), `getProofFile` (`res.sendFile`), `reviewPayment`.
+`listPayments`, `uploadProof` (`req.file`, returns `{ payment }`), `getProofFile` (`res.redirect(302, url)` to the presigned Neon URL), `reviewPayment`.
 
 ---
 
@@ -170,10 +170,10 @@ export const paymentStatusSchema = statusBody(PaymentStatus)
 Use the Phase 4 flow to reach a `COMPLETED` milestone, then:
 
 1. Client `GET /payments` → one `UNPAID` item with `total_amount = amount × 1.10`.
-2. Provider `POST …/verification` → 403. Client uploads a PNG → `PENDING_VERIFICATION`; the file exists under `uploads/private/payment-proofs`.
-3. Provider `GET …/verification` → 403; admin → 200 with an image body.
+2. Provider `POST …/verification` → 403. Client uploads a PNG → `PENDING_VERIFICATION`; the object exists in the fake storage under `shatably-private/payment-proofs/`.
+3. Provider `GET …/verification` → 403; admin → `302` whose `Location` is a presigned URL for `shatably-private/payment-proofs/<key>` (check the URL; don't follow it, since storage is faked).
 4. Admin rejects without a reason → 400; with a reason → `REJECTED` + client notification.
-5. Client re-uploads → `PENDING_VERIFICATION`; the old file is removed. Admin approves → `COMPLETED`, `approved_by_admin_id` set, `PAYMENT_STATUS` notifications for both client and provider.
+5. Client re-uploads → `PENDING_VERIFICATION`; the old object is gone from the fake storage. Admin approves → `COMPLETED`, `approved_by_admin_id` set, `PAYMENT_STATUS` notifications for both client and provider.
 
 ---
 
@@ -185,7 +185,7 @@ Tag **Payments**. Schemas:
 - `PaymentPermissions`
 - `PaymentStatusRequest` (reason required for REJECTED, described in the text)
 
-Upload: `multipart/form-data` with a single `proof` binary field (JPEG/PNG/WebP, ≤ 5 MB). Proof download: `image/*` binary. Describe the payment model in the tag description: client pays amount + fee to the platform; the platform pays the provider outside the app.
+Upload: `multipart/form-data` with a single `proof` binary field (JPEG/PNG/WebP, ≤ 5 MB). Proof download: `302` with a `Location` header (a presigned Neon URL valid for `STORAGE_SIGNED_URL_TTL_SECONDS`). Describe the payment model in the tag description: client pays amount + fee to the platform; the platform pays the provider outside the app.
 
 ---
 

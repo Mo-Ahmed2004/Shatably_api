@@ -31,7 +31,7 @@ The posts module is the worked example in main plan §6, so follow that code. Th
 ## 2. Discovery & Reuse
 
 - `providerRepo.isVerified`, provider trades (Phase 1): `canApply` needs `providerVerified`, and recommendations need the trades.
-- `uploadImages`, `saveFile` / `deleteFile` / `publicUrl` (Phase 0).
+- `uploadImages`, `saveFile` / `deleteFile` / `deleteFiles` / `publicUrl` (Phase 0). Photos go to the **public** Neon bucket (`STORAGE.FOLDERS.POST_PHOTOS`); `job_post_photos.photo_url` stores the object **key**, and responses expose `url: publicUrl(key)`.
 - `uuidParams`, `paginationQuery`, `statusBody(JobPostStatus)`, `positiveMoney`, `sortField`, `requiredText`, `optionalText` (common.js).
 - `assertTransition` / `allowedNextStatuses('jobPost', …)`.
 - `notifyMany` (`POST_STATUS` and `APPLICATION_STATUS` on cancel/ban).
@@ -127,14 +127,14 @@ Logger: `logger.child({ layer: 'service', module: 'posts' })`.
 
 | Function | Behaviour / errors / logs |
 |---|---|
-| `createPost(viewer, body, files)` | `files.length > UPLOADS.MAX_POST_PHOTOS` → 400 `'A post can have at most 10 photos'`. Save each photo (`folder: 'post-photos', visibility: 'public'`). `postRepo.create`. On DB error, delete the saved files and rethrow. `info` `{ userId, postId }` `'Job post created'`. Returns `{ post }`. |
+| `createPost(viewer, body, files)` | `files.length > UPLOADS.MAX_POST_PHOTOS` → 400 `'A post can have at most 10 photos'`. Save each photo to Neon (`saveFile(buffer, { folder: STORAGE.FOLDERS.POST_PHOTOS, originalName, mimeType, visibility: 'public' })`). `postRepo.create` with the keys. On DB error, `deleteFiles(keys, 'public')` and rethrow. `info` `{ userId, postId }` `'Job post created'`. Returns `{ post }`. |
 | `listPosts(viewer, query)` | `postRepo.list({ ...query, ...postScopeFor(viewer) })` → `{ items, meta }`. |
 | `listRecommended(viewer)` | Load the provider (trades + city). No trades → `{ items: [] }`. `excludePostIds` = posts already applied to. `rankRecommended`. `debug` log. |
 | `getPost(viewer, postId)` | Main plan §6.4. In this phase provider ctx = `{ myApplication, myInvitation, providerVerified }` and owner ctx = `{ hasAccepted }`. Hidden → 404 `NotFoundError('Post')`. Returns `{ post, permissions }`. |
 | `updatePost(viewer, postId, body)` | Load (404). Not owner → 404 (hidden from other clients) — an admin hits the route-level 403 first. Status ≠ `OPEN` → 409 `'Only open posts can be edited'`. `countAcceptedForPost > 0` → 409 `'Posts with an accepted application cannot be edited'`. `info` `'Job post updated'`. |
 | `changeStatus(viewer, postId, { status, reason })` | Load + `canViewPost` (404). `actor = relationToPost`. `assertTransition('jobPost', post.status, status, actor)`. In `runInTransaction`: `updateStatusGuarded` (count 0 → 409 `'Post status was changed by someone else, reload and try again'`), then `SIDE_EFFECTS[status]`. `info` `{ actorId, postId, from, to }` `'Post status changed'`. |
 | `addPhotos(viewer, postId, files)` | Owner + `OPEN` (409 otherwise). `countPhotos + files.length > 10` → 409 `'A post can have at most 10 photos'`. |
-| `deletePhoto(viewer, postId, photoId)` | Owner + `OPEN`; the photo must belong to the post (else 404 `NotFoundError('Photo')`). Delete the row, then `deleteFile`. |
+| `deletePhoto(viewer, postId, photoId)` | Owner + `OPEN`; the photo must belong to the post (else 404 `NotFoundError('Photo')`). Delete the row, then `deleteFile(key, 'public')`. |
 
 **`SIDE_EFFECTS` (one place, run inside the transaction):**
 
@@ -214,13 +214,13 @@ A malformed `trades` JSON string must produce a 400 `'Trades must be valid JSON'
 |---|---|
 | `postValidator.test.js` | `trades` as a JSON string and as an array; duplicate trade types; bad JSON → 400 message; `minBudget > maxBudget`; title length 150. |
 | `postsPolicy.test.js` | `canViewPost` for owner / other client / provider (OPEN vs CANCELLED with or without an application) / admin. Every `permissions` flag in each status. `postScopeFor` per role. `rankRecommended` ordering (city bonus, trade count, recency tie-break, limit). |
-| `postsService.test.js` | Edit blocked when not OPEN (409) or with an accepted application (409). Cancel rejects pending applications, deletes invitations and notifies all, inside one `runInTransaction` call. Guarded update count 0 → 409. Admin BANNED notifies the owner with the reason. Photo limit across existing + new. Files deleted when `create` throws. Scope wins over a `postedBy` query param. |
+| `postsService.test.js` | Edit blocked when not OPEN (409) or with an accepted application (409). Cancel rejects pending applications, deletes invitations and notifies all, inside one `runInTransaction` call. Guarded update count 0 → 409. Admin BANNED notifies the owner with the reason. Photo limit across existing + new. Uploaded objects deleted (`deleteFiles`) when `create` throws; `storage.js` mocked, never a real bucket. Scope wins over a `postedBy` query param. |
 | `postsRoutes.test.js` | 401 without a cookie; provider on `POST /posts` → 403; `/recommended` isn't treated as an id; invalid UUID → 400; multipart create reaches the service. |
 | `swagger.test.js` | Add the 8 paths. |
 
 ### Integration: `posts.integration.test.js`
 
-1. Client creates a post with 2 photos + 2 trades (multipart) → rows in `job_posts`, `job_post_trades`, `job_post_photos`; photo files exist under `uploads/public/post-photos`.
+1. Client creates a post with 2 photos + 2 trades (multipart) → rows in `job_posts`, `job_post_trades`, `job_post_photos`; two objects exist in the fake storage under `shatably-public/post-photos/` (Phase 0 `fakeStorage` helper), and each photo in the response has a `url` built from the public bucket.
 2. A verified provider sees it in `GET /posts` and `/recommended`; an unverified provider sees it in `GET /posts` with `permissions.canApply = false`.
 3. Another client → `GET /posts/:id` 404.
 4. Owner cancels → status CANCELLED; the provider can no longer see it (404).

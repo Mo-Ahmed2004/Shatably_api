@@ -46,7 +46,7 @@ Two modules: **users** (settings for every role + the admin Users tab) and **pro
 - `validations/common.js`: `userProfileFields`, `providerProfileFields`, `workerFields`, `companyFields`, `uuidParams`, `paginationQuery`, `statusBody`, `sortField`.
 - `policies/transitions.js`: entities `user` and `providerDocs`.
 - `services/notifications.js`: `notify` with `ACCOUNT_STATUS` and `DOC_STATUS`.
-- `uploadMiddleware.uploadDocs`, `utils/storage.js` (private docs).
+- `uploadMiddleware.uploadDocs`; `utils/storage.js` (`saveFile` / `deleteFile` / `signedReadUrl`), with docs in the **private** Neon bucket.
 - `requireAdminRole()`, `resolveMe('providerId')`.
 
 ---
@@ -149,9 +149,9 @@ Logger per module: `logger.child({ layer: 'service', module: 'users' })` and `mo
 | `getProvider(viewer, providerId)` | Load (404). `canViewProvider` false → 404 `NotFoundError('Provider')`. Contact fields only if `canSeeContact`. Returns `{ provider, permissions }`. |
 | `updateMyProfile(viewer, body)` | Load own profile to learn the subtype. If the body has worker fields but the user is a company (or the other way round) → 400 `'hourly_rate, availability and experience can only be set for workers'` / `'name, rep_title and found_at can only be set for contracting companies'`. Then `providerRepo.updateProfile`. Log `info` `'Provider profile updated'`. |
 | `listDocs(viewer, providerId)` | `canViewDocs` false → 404. Returns metadata: `{ id, uploaded_at, downloadUrl: '/api/v1/providers/<id>/docs/<docId>/file' }`. |
-| `getDocFile(viewer, providerId, docId)` | Same check, and the doc must belong to `providerId` (else 404). Returns `privateFilePath(doc.file_url)` for the controller. |
-| `uploadDocs(viewer, files)` | No files → 400 `'Upload at least one document'`. `saveFile(..., { folder: 'provider-docs', visibility: 'private' })` for each. In `runInTransaction`: `createDocs`; if the current status is `REJECTED` → `assertTransition('providerDocs', 'REJECTED', 'PENDING', ACTORS.SYSTEM)` + `updateDocStatus`. If the DB write fails, delete the saved files (cleanup). Log `info` `{ providerId, count }`. |
-| `deleteDoc(viewer, docId)` | Doc must be own (else 404). Provider `doc_status === 'APPROVED'` → 409 `'Verification documents cannot be deleted after approval'`. Delete the row, then `deleteFile`. |
+| `getDocFile(viewer, providerId, docId)` | Same check, and the doc must belong to `providerId` (else 404). Returns `signedReadUrl(doc.file_url)` (presigned URL valid `STORAGE_SIGNED_URL_TTL_SECONDS`). |
+| `uploadDocs(viewer, files)` | No files → 400 `'Upload at least one document'`. `saveFile(buffer, { folder: STORAGE.FOLDERS.PROVIDER_DOCS, originalName, mimeType, visibility: 'private' })` for each; `file_url` stores the returned **key**. In `runInTransaction`: `createDocs`; if the current status is `REJECTED` → `assertTransition('providerDocs', 'REJECTED', 'PENDING', ACTORS.SYSTEM)` + `updateDocStatus`. If the DB write fails, `deleteFiles(keys, 'private')` (cleanup). Log `info` `{ providerId, count }`. |
+| `deleteDoc(viewer, docId)` | Doc must be own (else 404). Provider `doc_status === 'APPROVED'` → 409 `'Verification documents cannot be deleted after approval'`. Delete the row, then `deleteFile(key, 'private')` (after the DB delete succeeds). |
 | `changeDocStatus(viewer, providerId, { status, reason })` | Load (404). `assertTransition('providerDocs', from, status, ACTORS.ADMIN)`. Guarded update (count 0 → 409 `'Document status was changed by someone else, reload and try again'`). On `APPROVED` set `verified_by_admin_id = viewer.u_id`, `verified_at = new Date()`. `notify({ type: DOC_STATUS, message, link: '/settings' }, tx)` with `reason` on rejection. Log `info`. |
 
 ---
@@ -205,7 +205,7 @@ export const docStatusSchema = statusBody(ProviderDocStatus);
 
 `controllers/users.js`: `updateMe`, `listUsers`, `getUser`, `changeStatus`, each one line around the service, returning `{ status: 'success', data: { user } }` (lists return `{ status: 'success', data: { items, meta } }`).
 
-`controllers/providers.js`: `searchProviders`, `getProvider`, `updateMyProfile`, `listDocs`, `getDocFile` (→ `res.sendFile(path)`), `uploadDocs` (`req.files`), `deleteDoc` (→ `204`), `changeDocStatus`.
+`controllers/providers.js`: `searchProviders`, `getProvider`, `updateMyProfile`, `listDocs`, `getDocFile` (→ `res.redirect(302, url)` to the presigned Neon URL), `uploadDocs` (`req.files`), `deleteDoc` (→ `204`), `changeDocStatus`.
 
 No `try/catch`.
 
@@ -276,7 +276,7 @@ In `repositories/auth.js` `findUserProfileById`: add `created_at: true` to the u
 ## 11. Swagger
 
 - `docs/yaml/users.yaml`: tag **Users**; schemas `UserSummary`, `UserDetail`, `UpdateMeRequest`; list response with `PageMeta`.
-- `docs/yaml/providers.yaml`: tag **Providers**; schemas `ProviderCard` (search item, no contact info), `ProviderProfileView` (with `permissions`), `UpdateProviderRequest`, `ProviderDoc`, `DocStatusRequest` (= `StatusChangeRequest` with the `ProviderDocStatus` enum). `multipart/form-data` for `POST /providers/me/docs` (`docs: array of binary`). `GET …/file` returns `application/octet-stream`.
+- `docs/yaml/providers.yaml`: tag **Providers**; schemas `ProviderCard` (search item, no contact info), `ProviderProfileView` (with `permissions`), `UpdateProviderRequest`, `ProviderDoc`, `DocStatusRequest` (= `StatusChangeRequest` with the `ProviderDocStatus` enum). `multipart/form-data` for `POST /providers/me/docs` (`docs: array of binary`). `GET …/file` returns `302` with a `Location` header (a presigned Neon URL valid for `STORAGE_SIGNED_URL_TTL_SECONDS`).
 - Every operation documents `401`/`403`/`404`/`409`/`400` where applicable, using `common.yaml` responses.
 
 ---
@@ -285,6 +285,6 @@ In `repositories/auth.js` `findUserProfileById`: add `created_at: true` to the u
 
 - [ ] No `GET /users/me` or `PATCH /users/me/password` route exists; settings use `GET /auth/me`, `PATCH /users/me`, `POST /auth/change-password` and `PATCH /providers/me`.
 - [ ] Unverified or suspended providers never appear in non-admin search results and return 404 on their profile.
-- [ ] Private docs are not reachable under `/uploads/public`.
+- [ ] Docs are stored only in the **private** Neon bucket; they are reachable only through the policy-checked `302` to a short-lived presigned URL; `file_url` stores the object key.
 - [ ] Unit + integration + Swagger tests green; `docs/yaml/users.yaml` and `providers.yaml` match the validators.
 - [ ] ImplementationRules §10.2 checklist completed; PR opened.

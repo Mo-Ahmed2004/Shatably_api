@@ -32,7 +32,7 @@ Shatably_api/
 │   ├── migrations/          # Timestamped SQL migrations (committed)
 │   └── seed.js              # Seeds the first super admin
 ├── src/
-│   ├── config/              # DB connection (Prisma singleton) and Swagger setup
+│   ├── config/              # DB connection (Prisma singleton), Neon Object Storage client, Swagger setup
 │   ├── controllers/         # Route handlers (HTTP Request & Response logic)
 │   ├── middlewares/         # Auth (verifyAuth, allowedTo, requireAdminRole, resolveMe), validation, uploads, error handling
 │   ├── policies/            # Pure permission + status-transition rules (no DB, no req/res)
@@ -129,7 +129,7 @@ Every HTTP request follows a strict, single-direction flow through the layers:
 * **Purpose:** `schema.prisma` defines database tables, enums and relations. Change it, then run `npm run prisma:migrate` to create a migration.
 
 ### 9. `config/` & `utils/`
-* **`config/`**: Centralized configuration management (DB connection, Swagger).
+* **`config/`**: Centralized configuration management (DB connection, Neon Object Storage S3 client, Swagger).
 * **`utils/`**: Reusable pure helpers (token signing, password hashing, constants such as `ROLES` / `ADMIN_ROLES`, pagination, file storage).
 
 ### 10. `app.js` vs `server.js`

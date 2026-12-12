@@ -41,7 +41,7 @@ Every write recomputes `providers.avg_rating` from **published** reviews, in **o
 
 - `repositories/contracts.js`: `findDetails` (ownership, status, provider id). Add **one** helper `findForProvider(c_id, provider_id)` instead of a new query file.
 - `relationToContract` (`policies/contracts.js`): the review author is the contract's `client`; the portfolio owner is its `provider`.
-- `uploadImages`, `saveFile` / `deleteFile` / `publicUrl`; `UPLOADS.MAX_PORTFOLIO_IMAGES`.
+- `uploadImages`, `saveFile` / `deleteFiles` / `publicUrl`; `UPLOADS.MAX_PORTFOLIO_IMAGES`. Images go to the **public** Neon bucket (`STORAGE.FOLDERS.PORTFOLIO`); `portfolio_item_images.image_url` stores the object **key**.
 - `TRANSITIONS.review`, `runInTransaction`, `notify(NEW_REVIEW)`.
 - `resolveMe('providerId')` for `GET /providers/me/portfolio`.
 
@@ -143,9 +143,9 @@ export const updateStatusGuarded = (r_id, from, to, db = prisma) => db.review.up
 | Function | Behaviour |
 |---|---|
 | `listPortfolio(viewer, providerId)` | The provider must be viewable (`canViewProvider` from Phase 1, else 404). Items with `images[].url = publicUrl(key)`. |
-| `createItem(viewer, { contract_id, title, description }, files)` | `contractRepo.findForProvider(contract_id, viewer.u_id)` → missing → 404 `NotFoundError('Contract')`. Status ≠ `COMPLETED` → 409 `'Portfolio items can only be created from completed contracts'`. Files > `MAX_PORTFOLIO_IMAGES` → 400. Save images (`folder: 'portfolio', visibility: 'public'`). `portfolioRepo.create` (duplicate contract → P2002 → 409 `'This contract already has a portfolio item'`; pre-check for the friendly message). On DB error, delete the saved files. Log `info`. |
+| `createItem(viewer, { contract_id, title, description }, files)` | `contractRepo.findForProvider(contract_id, viewer.u_id)` → missing → 404 `NotFoundError('Contract')`. Status ≠ `COMPLETED` → 409 `'Portfolio items can only be created from completed contracts'`. Files > `MAX_PORTFOLIO_IMAGES` → 400. Save images to Neon (`saveFile(buffer, { folder: STORAGE.FOLDERS.PORTFOLIO, originalName, mimeType, visibility: 'public' })`). `portfolioRepo.create` (duplicate contract → P2002 → 409 `'This contract already has a portfolio item'`; pre-check for the friendly message). On DB error, `deleteFiles(keys, 'public')`. Log `info`. |
 | `updateItem(viewer, pid, body)` | `findWithOwner` (404). `isPortfolioOwner` false → 404. `update`. |
-| `deleteItem(viewer, pid)` | Owner check (404). `remove`, then `deleteFile` for each image. Log `info`. |
+| `deleteItem(viewer, pid)` | Owner check (404). `remove`, then `deleteFiles(imageKeys, 'public')` after the DB delete succeeds. Log `info`. |
 
 ### `services/contracts.js` (extend `getContract`)
 
@@ -232,7 +232,7 @@ export const updatePortfolioSchema = createPortfolioSchema.omit({ contract_id: t
 | `reviewsPolicy.test.js` | UNPUBLISHED hidden from the subject provider and other users, visible to the author and admin; scope override; `canReviewContract` matrix (non-client, not completed, already reviewed). |
 | `portfolioPolicy.test.js` | `isPortfolioOwner` true only for the contract's provider. |
 | `reviewsService.test.js` | Every write path calls `recomputeProviderRating` with the same `tx`. Average ignores UNPUBLISHED reviews. No published reviews → `avg_rating` null. Duplicate review → 409. Non-completed contract → 409. Provider editing → 403. |
-| `portfolioService.test.js` | Another provider's contract → 404. ACTIVE contract → 409. Second item for the same contract → 409. Files deleted when `create` throws. Delete removes image files. |
+| `portfolioService.test.js` | Another provider's contract → 404. ACTIVE contract → 409. Second item for the same contract → 409. Uploaded objects deleted when `create` throws; deleting an item deletes its objects (mocked `storage.js`). |
 | `reviewsRoutes.test.js` / `providersRoutes.test.js` | Wiring, 401/403/400; `/me/portfolio` not shadowed. |
 | `swagger.test.js` | Add the 8 paths. |
 
@@ -241,7 +241,7 @@ export const updatePortfolioSchema = createPortfolioSchema.omit({ contract_id: t
 1. From a completed contract (Phase 4 flow): client reviews (5★) → `providers.avg_rating = 5.00` and a `NEW_REVIEW` notification exists.
 2. A second completed contract reviewed 3★ → `4.00`. Admin unpublishes the 3★ → `5.00`; `GET /reviews?providerId=` as a client returns 1 item; as admin returns 2.
 3. Reviewing the same contract again → 409; reviewing an ACTIVE contract → 409.
-4. Provider creates a portfolio item from the completed contract with 2 images → rows in `portfolio_items`, `portfolio_item_images`, `contract_portfolio`; files in `uploads/public/portfolio`. A second item for the same contract → 409. Another provider → 404 on PATCH/DELETE.
+4. Provider creates a portfolio item from the completed contract with 2 images → rows in `portfolio_items`, `portfolio_item_images`, `contract_portfolio`; two objects in the fake storage under `shatably-public/portfolio/`. A second item for the same contract → 409. Another provider → 404 on PATCH/DELETE.
 5. `GET /contracts/:id` shows the `review` and `permissions.canReview = false` after reviewing.
 
 ---

@@ -681,7 +681,7 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `GET /providers` | any | Search with filters `q, trade, city, type (worker\|contracting_company), minRating, maxHourlyRate`, sort `rating\|hourly_rate\|newest`. **Scope:** non-admins only see `ACTIVE` users with `doc_status = APPROVED`; admins see all and can filter `doc_status` (this is the admin **Docs** tab). Optional `forPost=<postId>`: adds `alreadyInvited` / `alreadyApplied` to each item and `permissions.canInvite` for the owning client (the "+" buttons in the invite screen). |
 | `GET /providers/:providerId` | any | Public profile: name, city, description, trades, subtype info, avg_rating, portfolio. Email/phone only for self, admin, or a client with a contract with this provider. `permissions: { canEdit, canInvite, canChat, canVerify }`. |
 | `PATCH /providers/me` | provider | `description`, `trades` (replace the set in one transaction), worker fields **or** company fields depending on the existing subtype. Validator built from the signup schemas with `.partial()` so the rules are not duplicated. |
-| `GET /providers/:providerId/docs` | provider (self) / admin | Use `resolveMe`. Returns metadata + an authorised download URL (docs are private, see [§11](#11-file-uploads)). |
+| `GET /providers/:providerId/docs` | provider (self) / admin | Use `resolveMe`. Returns metadata + an authorised download URL (docs live in the private Neon bucket, see [§11](#11-file-uploads)). |
 | `POST /providers/me/docs` | provider | Multipart upload. If `doc_status` is `REJECTED`, reset it to `PENDING`. |
 | `DELETE /providers/me/docs/:docId` | provider | Only while status ≠ `APPROVED`. |
 | `PATCH /providers/:providerId/doc-status` | admin | `statusBody(ProviderDocStatus)`. Set `verified_by_admin_id`, `verified_at`, notify provider (`DOC_STATUS`, include `reason`). |
@@ -768,7 +768,7 @@ Amounts are computed, not stored: `fee_amount = amount × fee_percent / 100`, `t
 |---|---|---|
 | `GET /payments` | any | **Scoped** (client: on own contracts; provider: on own contracts, read-only; admin: all = Payments tab). Filter `status`. Each item includes `milestone.amount` and the computed `fee_amount` and `total_amount`. |
 | `POST /payments/:paymentId/verification` | client | Contract owner only. Upload one image. Status must be `UNPAID` or `REJECTED` → `PENDING_VERIFICATION` (`system` transition). Notify admins? Not needed: the admin tab lists `PENDING_VERIFICATION`. |
-| `GET /payments/:paymentId/verification` | client (own) / admin | Streams the private image. |
+| `GET /payments/:paymentId/verification` | client (own) / admin | `302` redirect to a short-lived presigned URL for the private Neon object. |
 | `PATCH /payments/:paymentId/status` | admin | `COMPLETED` / `REJECTED` via `transitions.payment`. Set `approved_by_admin_id`. Notify client (approved / rejected with `reason`). On `COMPLETED`, also notify provider that the payment was received and the platform will pay them. |
 
 ### 7.8 Reviews: `/reviews`
@@ -991,7 +991,7 @@ Rule: **services notify, controllers never do.** Because status changes have one
 
 ## 11. File Uploads
 
-New dependency: `multer`. Create one middleware and one storage helper used by every module.
+New dependencies: `multer`, `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`. Create one middleware and one storage helper used by every module. **All files are stored in [Neon Object Storage](https://neon.com/docs/storage/overview)** (S3-compatible, inside the Neon project). Full setup, environment variables and rules are in [Phase 0 §4.4](phases/phase-0-foundations.md#44-file-storage-neon-object-storage).
 
 ```js
 // src/middlewares/uploadMiddleware.js
@@ -1015,20 +1015,21 @@ export const uploadDocs = (field, maxCount = 5) => make(DOC_TYPES, 10).array(fie
 ```
 
 ```js
-// src/utils/storage.js: the only place that knows where files live
-export const saveFile = async (buffer, { folder, originalName, visibility }) => { /* → returns key/url */ };
-export const deleteFile = async (key) => { /* ... */ };
-export const streamFile = (key, res) => { /* for private files */ };
+// src/utils/storage.js: the only module that talks to Neon Object Storage (client in src/config/storage.js)
+export const saveFile = async (buffer, { folder, originalName, mimeType, visibility }) => { /* PutObject → { key } */ };
+export const deleteFile = async (key, visibility) => { /* DeleteObject, never throws */ };
+export const publicUrl = (key) => `${process.env.AWS_ENDPOINT_URL_S3}/${process.env.STORAGE_PUBLIC_BUCKET}/${key}`;
+export const signedReadUrl = async (key) => { /* presigned GET on the private bucket, short TTL */ };
 ```
 
-| File | Endpoint | Visibility |
+| File | Endpoint | Neon bucket |
 |---|---|---|
-| Post photos | `POST /posts`, `POST /posts/:id/photos` | public |
-| Portfolio images | `POST /providers/me/portfolio` | public |
-| Provider verification docs | `POST /providers/me/docs` | **private**: served only via the authorised `GET` endpoint |
-| Payment verification image | `POST /payments/:id/verification` | **private** |
+| Post photos | `POST /posts`, `POST /posts/:id/photos` | `shatably-public` (`public_read`) |
+| Portfolio images | `POST /providers/me/portfolio` | `shatably-public` (`public_read`) |
+| Provider verification docs | `POST /providers/me/docs` | `shatably-private`: only via the policy-checked `GET …/docs/:docId/file` → `302` to a presigned URL |
+| Payment verification image | `POST /payments/:id/verification` | `shatably-private`: only via `GET /payments/:id/verification` → `302` to a presigned URL |
 
-Start with local disk (`uploads/public`, served with `express.static`, and `uploads/private`, never served statically). Swapping to S3 or Cloudinary later only changes `storage.js`.
+Nothing is written to the server's disk and Express serves no files. DB columns store the **object key**, never a full URL, because every Neon branch has its own storage endpoint. Uploads stay server-side (memory buffer → validation → policy checks → `saveFile`). Neon credentials go in `.env` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`) plus `STORAGE_PUBLIC_BUCKET`, `STORAGE_PRIVATE_BUCKET`, `STORAGE_SIGNED_URL_TTL_SECONDS`.
 Multipart bodies arrive as strings, so validators for upload routes must coerce (`z.coerce.number()`, `JSON.parse` for `trades` via `z.preprocess`). This is the same technique `hourly_rate` already uses in `authValidator.js`.
 Add `multer` errors (`LIMIT_FILE_SIZE`, …) as a new normalizer in `errorHandlingMiddleware.js` → 400.
 
