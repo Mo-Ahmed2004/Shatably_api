@@ -1,0 +1,250 @@
+import { NotificationType, ProviderDocStatus } from '@prisma/client';
+import * as providerRepo from '../repositories/providers.js';
+import { runInTransaction } from '../repositories/transaction.js';
+import { formatProviderProfile } from './accounts.js';
+import { notify } from './notifications.js';
+import {
+  canViewProvider,
+  canSeeContact,
+  canViewDocs,
+  providerPermissions,
+  providerScopeFor,
+} from '../policies/providers.js';
+import { assertTransition } from '../policies/transitions.js';
+import { ACTORS, STORAGE } from '../utils/constants.js';
+import { AppError, NotFoundError } from '../utils/customError.js';
+import { pick } from '../utils/object.js';
+import { pageMeta } from '../utils/pagination.js';
+import { saveFile, deleteFile, deleteFiles, signedReadUrl } from '../utils/storage.js';
+import logger from '../utils/logger.js';
+
+const providerLogger = logger.child({ layer: 'service', module: 'providers' });
+
+const WORKER_FIELD_NAMES = Object.freeze(['hourly_rate', 'availability', 'experience']);
+const COMPANY_FIELD_NAMES = Object.freeze(['name', 'rep_title', 'found_at']);
+const FORBIDDEN_MESSAGE = 'You do not have permission to perform this action';
+
+// Formatting
+const formatProvider = (record, { includeContact = false } = {}) => {
+  const { user, ...providerPart } = record;
+  const profile = formatProviderProfile(providerPart);
+  if (!user) return profile;
+
+  const { email, phone_num, ...publicUser } = user;
+  return {
+    ...publicUser,
+    ...(includeContact ? { email, phone_num } : {}),
+    ...profile,
+  };
+};
+
+// Queries
+export const searchProviders = async (viewer, query) => {
+  const { items, total } = await providerRepo.search({
+    ...query,
+    ...providerScopeFor(viewer),
+  });
+
+  return {
+    items: items.map((item) => formatProvider(item, { includeContact: false })),
+    meta: pageMeta(query, total),
+  };
+};
+
+export const getProvider = async (viewer, providerId) => {
+  const provider = await providerRepo.findProfileById(providerId);
+  if (!provider || !canViewProvider(viewer, provider)) {
+    throw new NotFoundError('Provider');
+  }
+
+  const includeContact = canSeeContact(viewer, provider);
+  return {
+    provider: formatProvider(provider, { includeContact }),
+    permissions: providerPermissions(viewer, provider),
+  };
+};
+
+// Profile mutations
+export const updateMyProfile = async (viewer, body) => {
+  const existing = await providerRepo.findProfileById(viewer.u_id);
+  if (!existing) throw new NotFoundError('Provider');
+
+  const subtype = existing.worker ? 'worker' : 'contracting_company';
+  const hasWorkerField = WORKER_FIELD_NAMES.some((key) => body[key] !== undefined);
+  const hasCompanyField = COMPANY_FIELD_NAMES.some((key) => body[key] !== undefined);
+
+  if (subtype === 'contracting_company' && hasWorkerField) {
+    throw new AppError('hourly_rate, availability and experience can only be set for workers', 400);
+  }
+  if (subtype === 'worker' && hasCompanyField) {
+    throw new AppError('name, rep_title and found_at can only be set for contracting companies', 400);
+  }
+
+  const providerData = pick(body, ['description']);
+  const subtypeData = pick(
+    body,
+    subtype === 'worker' ? WORKER_FIELD_NAMES : COMPANY_FIELD_NAMES
+  );
+
+  const updated = await providerRepo.updateProfile(viewer.u_id, {
+    providerData,
+    trades: body.trades,
+    subtype,
+    subtypeData,
+  });
+
+  providerLogger.info({ providerId: viewer.u_id, fields: Object.keys(body) }, 'Provider profile updated');
+  return formatProvider(updated, { includeContact: true });
+};
+
+// Verification documents
+export const listDocs = async (viewer, providerId) => {
+  if (!canViewDocs(viewer)) {
+    throw new AppError(FORBIDDEN_MESSAGE, 403);
+  }
+
+  const docs = await providerRepo.listDocs(providerId);
+  return docs.map((doc) => ({
+    id: doc.id,
+    uploaded_at: doc.uploaded_at,
+    downloadUrl: `/api/v1/providers/${providerId}/docs/${doc.id}/file`,
+  }));
+};
+
+export const getDocFile = async (viewer, providerId, docId) => {
+  if (!canViewDocs(viewer)) {
+    throw new AppError(FORBIDDEN_MESSAGE, 403);
+  }
+
+  const doc = await providerRepo.findDoc(docId);
+  if (!doc || doc.provider_id !== providerId) {
+    throw new NotFoundError('Document');
+  }
+
+  return signedReadUrl(doc.file_url);
+};
+
+export const uploadDocs = async (viewer, files) => {
+  if (!files || files.length === 0) {
+    throw new AppError('Upload at least one document', 400);
+  }
+
+  const provider = await providerRepo.findProfileById(viewer.u_id);
+  if (!provider) throw new NotFoundError('Provider');
+
+  const keys = [];
+  try {
+    for (const file of files) {
+      const { key } = await saveFile(file.buffer, {
+        folder: STORAGE.FOLDERS.PROVIDER_DOCS,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        visibility: STORAGE.VISIBILITY.PRIVATE,
+      });
+      keys.push(key);
+    }
+
+    const docs = await runInTransaction(async (tx) => {
+      const created = await providerRepo.createDocs(viewer.u_id, keys, tx);
+      if (provider.doc_status === ProviderDocStatus.REJECTED) {
+        assertTransition(
+          'providerDocs',
+          ProviderDocStatus.REJECTED,
+          ProviderDocStatus.PENDING,
+          ACTORS.SYSTEM
+        );
+        await providerRepo.updateDocStatus(
+          viewer.u_id,
+          {
+            from: ProviderDocStatus.REJECTED,
+            doc_status: ProviderDocStatus.PENDING,
+            verified_by_admin_id: null,
+            verified_at: null,
+          },
+          tx
+        );
+      }
+      return created;
+    });
+
+    providerLogger.info(
+      { providerId: viewer.u_id, count: keys.length },
+      'Verification documents uploaded'
+    );
+    return docs.map((doc) => ({ id: doc.id, uploaded_at: doc.uploaded_at }));
+  } catch (err) {
+    if (keys.length > 0) {
+      await deleteFiles(keys, STORAGE.VISIBILITY.PRIVATE);
+    }
+    throw err;
+  }
+};
+
+export const deleteDoc = async (viewer, docId) => {
+  const doc = await providerRepo.findDoc(docId);
+  if (!doc || doc.provider_id !== viewer.u_id) {
+    throw new NotFoundError('Document');
+  }
+
+  const provider = await providerRepo.findProfileById(viewer.u_id);
+  if (!provider) throw new NotFoundError('Provider');
+
+  if (provider.doc_status === ProviderDocStatus.APPROVED) {
+    throw new AppError('Verification documents cannot be deleted after approval', 409);
+  }
+
+  await providerRepo.deleteDoc(docId);
+  await deleteFile(doc.file_url, STORAGE.VISIBILITY.PRIVATE);
+
+  providerLogger.info({ providerId: viewer.u_id, docId }, 'Verification document deleted');
+};
+
+// Status transitions
+export const changeDocStatus = async (viewer, providerId, { status }) => {
+  const provider = await providerRepo.findProfileById(providerId);
+  if (!provider) throw new NotFoundError('Provider');
+
+  const from = provider.doc_status;
+  assertTransition('providerDocs', from, status, ACTORS.ADMIN);
+
+  const isApproved = status === ProviderDocStatus.APPROVED;
+
+  const updated = await runInTransaction(async (tx) => {
+    const count = await providerRepo.updateDocStatus(
+      providerId,
+      {
+        from,
+        doc_status: status,
+        verified_by_admin_id: isApproved ? viewer.u_id : null,
+        verified_at: isApproved ? new Date() : null,
+      },
+      tx
+    );
+
+    if (count === 0) {
+      providerLogger.warn(
+        { adminId: viewer.u_id, providerId, from, to: status },
+        'Concurrent provider document status change detected'
+      );
+      throw new AppError('Document status was changed by someone else, reload and try again', 409);
+    }
+
+    await notify(
+      {
+        recipientId: providerId,
+        type: NotificationType.DOC_STATUS,
+        message: `Your verification documents have been ${status.toLowerCase()}`,
+        link: '/settings',
+      },
+      tx
+    );
+
+    return providerRepo.findProfileById(providerId, tx);
+  });
+
+  providerLogger.info(
+    { adminId: viewer.u_id, providerId, from, to: status },
+    'Provider document status changed'
+  );
+  return formatProvider(updated, { includeContact: true });
+};

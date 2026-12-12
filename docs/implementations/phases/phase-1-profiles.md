@@ -122,9 +122,9 @@ Order: `created_at desc`. Paginate with `toPage`.
 | `relationToProvider(viewer, provider)` | `'self'` / `'admin'` / `'client'` / `'provider'`. |
 | `canViewProvider(viewer, provider)` | `self` or `admin` → true; others → only if `doc_status === 'APPROVED'` and the user is `ACTIVE` (unverified providers are hidden, business rule 8). |
 | `canSeeContact(viewer, provider, { hasContract } = {})` | `self` / `admin` → true; `client` → `Boolean(hasContract)` (`hasContract` is filled in Phase 4; `false` until then). |
-| `providerPermissions(viewer, provider, ctx)` | `{ canEdit: rel === 'self', canVerify: rel === 'admin', canViewDocs: rel === 'self' \|\| rel === 'admin' }`. Phases 3 and 7 add `canInvite` / `canChat`. |
+| `providerPermissions(viewer, provider, ctx)` | `{ canEdit: rel === 'self', canVerify: rel === 'admin', canViewDocs: rel === 'admin' }`. Phases 3 and 7 add `canInvite` / `canChat`. |
 | `providerScopeFor(viewer)` | Admin → `{}` (may also filter `docStatus`); everyone else → `{ onlyVisible: true }`, which overrides any `docStatus` in the query. |
-| `canViewDocs(viewer, providerId)` | Self or admin. |
+| `canViewDocs(viewer)` | Admin only. |
 
 ---
 
@@ -139,7 +139,7 @@ Logger per module: `logger.child({ layer: 'service', module: 'users' })` and `mo
 | `updateMe(viewer, body)` | If `email` or `phone_num` is changing: `assertUserIsNew(body, { excludeUserId: viewer.u_id })` (409). Then `userRepo.updateProfile`. Log `info` `{ userId, fields: Object.keys(body) }` `'User profile updated'` (log field names only, never the values). Returns the same shape as `GET /auth/me` (call `authService.getMe` so there is one formatter). |
 | `listUsers(viewer, query)` | `{ items, meta: pageMeta(query, total) }`. |
 | `getUser(viewer, userId)` | 404 `NotFoundError('User')` if missing. Role block formatted with `resolveUserRole`. |
-| `changeStatus(viewer, userId, { status, reason })` | Load the target (404). `assertCanChangeUserStatus`. `assertTransition('user', target.status, status, ACTORS.ADMIN)`. If the target is a super admin being suspended or banned and `countActiveSuperAdmins() === 1` → 409 `'Cannot deactivate the last active super admin'`. Then in `runInTransaction`: `updateStatus`; if the new status ≠ `ACTIVE` → `authRepo.revokeAllUserTokens(userId, tx)`; `notify({ recipientId: userId, type: ACCOUNT_STATUS, message: 'Your account is now <status>' + reason, link: '/settings' }, tx)`. Log `info` `{ adminId, userId, from, to }` `'User status changed'`. |
+| `changeStatus(viewer, userId, { status })` | Load the target (404). `assertCanChangeUserStatus`. `assertTransition('user', target.status, status, ACTORS.ADMIN)`. If the target is a super admin being suspended or banned and `countActiveSuperAdmins() === 1` → 409 `'Cannot deactivate the last active super admin'`. Then in `runInTransaction`: `updateStatus`; if the new status ≠ `ACTIVE` → `authRepo.revokeAllUserTokens(userId, tx)`; `notify({ recipientId: userId, type: ACCOUNT_STATUS, message: 'Your account is now <status>', link: '/settings' }, tx)`. Log `info` `{ adminId, userId, from, to }` `'User status changed'`. |
 
 ### 6.2 `services/providers.js`
 
@@ -148,11 +148,11 @@ Logger per module: `logger.child({ layer: 'service', module: 'users' })` and `mo
 | `searchProviders(viewer, query)` | `providerRepo.search({ ...query, ...providerScopeFor(viewer) })` (**scope wins**). Map each item through `formatProviderProfile` and strip contact fields (search never exposes email/phone). |
 | `getProvider(viewer, providerId)` | Load (404). `canViewProvider` false → 404 `NotFoundError('Provider')`. Contact fields only if `canSeeContact`. Returns `{ provider, permissions }`. |
 | `updateMyProfile(viewer, body)` | Load own profile to learn the subtype. If the body has worker fields but the user is a company (or the other way round) → 400 `'hourly_rate, availability and experience can only be set for workers'` / `'name, rep_title and found_at can only be set for contracting companies'`. Then `providerRepo.updateProfile`. Log `info` `'Provider profile updated'`. |
-| `listDocs(viewer, providerId)` | `canViewDocs` false → 404. Returns metadata: `{ id, uploaded_at, downloadUrl: '/api/v1/providers/<id>/docs/<docId>/file' }`. |
+| `listDocs(viewer, providerId)` | `canViewDocs` false → 403. Returns metadata: `{ id, uploaded_at, downloadUrl: '/api/v1/providers/<id>/docs/<docId>/file' }`. |
 | `getDocFile(viewer, providerId, docId)` | Same check, and the doc must belong to `providerId` (else 404). Returns `signedReadUrl(doc.file_url)` (presigned URL valid `STORAGE_SIGNED_URL_TTL_SECONDS`). |
 | `uploadDocs(viewer, files)` | No files → 400 `'Upload at least one document'`. `saveFile(buffer, { folder: STORAGE.FOLDERS.PROVIDER_DOCS, originalName, mimeType, visibility: 'private' })` for each; `file_url` stores the returned **key**. In `runInTransaction`: `createDocs`; if the current status is `REJECTED` → `assertTransition('providerDocs', 'REJECTED', 'PENDING', ACTORS.SYSTEM)` + `updateDocStatus`. If the DB write fails, `deleteFiles(keys, 'private')` (cleanup). Log `info` `{ providerId, count }`. |
 | `deleteDoc(viewer, docId)` | Doc must be own (else 404). Provider `doc_status === 'APPROVED'` → 409 `'Verification documents cannot be deleted after approval'`. Delete the row, then `deleteFile(key, 'private')` (after the DB delete succeeds). |
-| `changeDocStatus(viewer, providerId, { status, reason })` | Load (404). `assertTransition('providerDocs', from, status, ACTORS.ADMIN)`. Guarded update (count 0 → 409 `'Document status was changed by someone else, reload and try again'`). On `APPROVED` set `verified_by_admin_id = viewer.u_id`, `verified_at = new Date()`. `notify({ type: DOC_STATUS, message, link: '/settings' }, tx)` with `reason` on rejection. Log `info`. |
+| `changeDocStatus(viewer, providerId, { status })` | Load (404). `assertTransition('providerDocs', from, status, ACTORS.ADMIN)`. Guarded update (count 0 → 409 `'Document status was changed by someone else, reload and try again'`). On `APPROVED` set `verified_by_admin_id = viewer.u_id`, `verified_at = new Date()`. `notify({ type: DOC_STATUS, message, link: '/settings' }, tx)`. Log `info`. |
 
 ---
 
@@ -233,8 +233,8 @@ No `try/catch`.
 | 3 | `DELETE /me/docs/:docId` | `allowedTo(ROLES.PROVIDER), validate({ params: myDocParams })` | Private (Provider) |
 | 4 | `GET /` | `validate({ query: searchProvidersQuery })` | Private (Authenticated) |
 | 5 | `GET /:providerId` | `resolveMe('providerId'), validate({ params: providerIdParams })` | Private (Authenticated) |
-| 6 | `GET /:providerId/docs` | `allowedTo(ROLES.PROVIDER, ROLES.ADMIN), resolveMe('providerId'), validate({ params: providerIdParams })` | Private (Provider, Admin) |
-| 7 | `GET /:providerId/docs/:docId/file` | same + `providerDocParams` | Private (Provider, Admin) |
+| 6 | `GET /:providerId/docs` | `requireAdminRole(), validate({ params: providerIdParams })` | Private (Admin - Moderator, Super Admin) |
+| 7 | `GET /:providerId/docs/:docId/file` | `requireAdminRole(), validate({ params: providerDocParams })` | Private (Admin - Moderator, Super Admin) |
 | 8 | `PATCH /:providerId/doc-status` | `requireAdminRole(), validate({ params: providerIdParams, body: docStatusSchema })` | Private (Admin - Moderator, Super Admin) |
 
 Every route gets a `/** @desc … @route … @access … */` block (ImplementationRules §6).
@@ -264,7 +264,7 @@ In `repositories/auth.js` `findUserProfileById`: add `created_at: true` to the u
 ### Integration: `profiles.integration.test.js`
 
 1. Sign up a client and a worker. The worker is **absent** from `GET /providers` (PENDING).
-2. Worker uploads a PDF → `GET /providers/me/docs` lists it; the client gets 403 (role) and another provider gets 404.
+2. Worker uploads a PDF → `GET /providers/:providerId/docs` returns 403 for the worker and client, and 200 for the seeded admin.
 3. Seeded admin approves → worker appears in search; `verified_at` set; a `DOC_STATUS` notification row exists for the worker.
 4. Worker `PATCH /providers/me` with new trades → `provider_trades` replaced (not appended).
 5. Client `PATCH /users/me` with the worker's email → 409.

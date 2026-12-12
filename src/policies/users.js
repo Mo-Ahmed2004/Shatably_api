@@ -1,0 +1,21 @@
+import { ROLES, ADMIN_ROLES } from '../utils/constants.js';
+import { AppError } from '../utils/customError.js';
+
+// Relationship
+export const relationToUser = (viewer, target) => {
+  if (viewer?.u_id && viewer.u_id === target?.u_id) return 'self';
+  if (viewer?.role === ROLES.ADMIN) return 'admin';
+  return 'none';
+};
+
+// Guards
+export const assertCanChangeUserStatus = (viewer, target) => {
+  if (viewer.u_id === target.u_id) {
+    throw new AppError('You cannot change your own account status', 403);
+  }
+
+  const targetIsAdmin = Boolean(target.admin) || target.role === ROLES.ADMIN;
+  if (targetIsAdmin && viewer.adminRole !== ADMIN_ROLES.SUPER_ADMIN) {
+    throw new AppError('Only super admins can change an admin account status', 403);
+  }
+};

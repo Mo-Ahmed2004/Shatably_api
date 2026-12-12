@@ -713,6 +713,10 @@ components:
           type: string
           nullable: true
           example: en
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-12-01T12:00:00.000Z'
 
     ClientUser:
       allOf:
@@ -733,6 +737,11 @@ components:
           type: string
         doc_status:
           $ref: '#/components/schemas/ProviderDocStatus'
+        avg_rating:
+          type: string
+          nullable: true
+          description: Average provider rating (Prisma Decimal serialized as string)
+          example: '4.75'
         provider_type:
           type: string
           enum: [worker, contracting_company]

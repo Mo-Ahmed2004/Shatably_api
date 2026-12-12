@@ -396,11 +396,13 @@ describe('authService (mocked repository & email)', () => {
         street: null,
         status: 'ACTIVE',
         preferred_lang: null,
+        created_at: new Date('2026-12-01T10:00:00Z'),
         admin: null,
         client: null,
         provider: {
           description: 'Electrician',
           doc_status: 'APPROVED',
+          avg_rating: '4.75',
           trades: [{ trade: 'ELECTRICAL' }],
           worker: { hourly_rate: '150', availability: 'Weekdays', experience: '10y' },
           contractingCompany: null,
@@ -409,7 +411,9 @@ describe('authService (mocked repository & email)', () => {
 
       const providerProfile = await authService.getMe('u-prov');
       assert.equal(providerProfile.role, 'provider');
+      assert.ok(providerProfile.created_at instanceof Date);
       assert.equal(providerProfile.provider.provider_type, 'worker');
+      assert.equal(providerProfile.provider.avg_rating, '4.75');
       assert.deepEqual(providerProfile.provider.trades, ['ELECTRICAL']);
       assert.equal(providerProfile.provider.hourly_rate, '150');
 
