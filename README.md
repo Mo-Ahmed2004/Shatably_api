@@ -34,12 +34,15 @@ The broader platform follows a PERN architecture; this repository implements the
 
 | Package | Version | Purpose |
 | :--- | :--- | :--- |
+| `@aws-sdk/client-s3` | `^3.1189.0` | S3-compatible client for Neon Object Storage uploads and deletes |
+| `@aws-sdk/s3-request-presigner` | `^3.1189.0` | Generates short-lived presigned GET URLs for private Neon buckets |
 | `@prisma/adapter-pg` | `^7.10.1` | PostgreSQL driver adapter for Prisma 7 |
 | `express` | `^5.3.0` | HTTP server, routing, and automatic async error forwarding |
 | `@prisma/client` | `^7.10.1` | Type-safe PostgreSQL query builder generated from `prisma/schema.prisma` |
 | `argon2` | `^0.45.2` | Argon2id password hashing and verification |
 | `cookie-parser` | `^1.4.7` | Parses request cookies for authentication |
 | `jsonwebtoken` | `^9.0.3` | Signs and verifies access tokens |
+| `multer` | `^2.5.0` | Multipart/form-data file upload parsing into memory buffers |
 | `nodemailer` | `^10.6.3` | Sends password-reset emails through SMTP |
 | `pg` | `^8.23.1` | PostgreSQL client and connection pool |
 | `zod` | `^4.6.7` | Request validation (`body`, `params`, `query`) and data transformation |

@@ -52,6 +52,7 @@ enum MilestoneStatus {
   PENDING
   IN_PROGRESS
   SUBMITTED
+  COMPLETED
   REJECTED
 }
 
@@ -70,6 +71,25 @@ enum ReviewStatus {
 enum NotificationStatus {
   UNREAD
   READ
+}
+
+enum NotificationType {
+  NEW_APPLICATION
+  APPLICATION_STATUS
+  NEW_INVITATION
+  INVITATION_STATUS
+  MILESTONE_STATUS
+  PAYMENT_STATUS
+  DOC_STATUS
+  NEW_REVIEW
+  NEW_MESSAGE
+  ACCOUNT_STATUS
+  POST_STATUS
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  MODERATOR
 }
 
 enum trade_types{
@@ -106,11 +126,13 @@ model User {
   street         String?
   status         UserStatus @default(ACTIVE)
   preferred_lang String?
+  created_at     DateTime   @default(now())
 
   admin               Admin?
   client              Client?
   provider            Provider?
   messages            Message[]
+  notifications       Notification[]       @relation("UserNotifications")
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
 
@@ -118,8 +140,8 @@ model User {
 }
 
 model Admin {
-  u_id String @id @db.Uuid
-  role String
+  u_id String    @id @db.Uuid
+  role AdminRole @default(MODERATOR)
 
   user              User       @relation(fields: [u_id], references: [u_id], onDelete: Cascade)
   verifiedProviders Provider[] @relation("AdminVerifiesProvider")
@@ -152,7 +174,6 @@ model Provider {
   trades             ProviderTrade[]
   contractingCompany ContractingCompany?
   worker             Worker?
-  team               Team?
   jobApplications    JobApplication[]
   jobInvitations     JobInvitation[]
   chats              Chat[]
@@ -201,35 +222,9 @@ model Worker {
   availability String?
   experience   String?
 
-  provider       Provider    @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
-  ledTeams       Team?        @relation("WorkerLeadsTeam")
-  teamMembership TeamMember?
+  provider Provider @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
 
   @@map("workers")
-}
-
-model Team {
-  team_id  String   @id @db.Uuid
-  leader_id    String @unique  @db.Uuid
-  availability String?
-  created_at   DateTime @default(now())
-
-  provider Provider     @relation(fields: [team_id], references: [u_id], onDelete: Cascade)
-  leader   Worker       @relation("WorkerLeadsTeam", fields: [leader_id], references: [provider_id], onDelete: Cascade)
-  members  TeamMember[]
-
-  @@map("teams")
-}
-
-model TeamMember {
-  team_id   String   @db.Uuid
-  worker_id String   @id @db.Uuid
-  joined_at DateTime @default(now())
-
-  team   Team   @relation(fields: [team_id], references: [team_id], onDelete: Cascade)
-  worker Worker @relation(fields: [worker_id], references: [provider_id], onDelete: Cascade)
-
-  @@map("team_members")
 }
 
 // ==========================================
@@ -253,12 +248,13 @@ model JobPost {
   applications JobApplication[]
   invitations  JobInvitation[]
 
+  @@index([status, created_at])
   @@map("job_posts")
 }
 
 model JobPostTrade {
-  post_id String @db.Uuid
-  type    String
+  post_id String      @db.Uuid
+  type    trade_types
   count   Int
 
   jobPost JobPost @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
@@ -291,14 +287,14 @@ model JobApplication {
   duration    String
   status      ApplicationStatus @default(PENDING)
 
-  jobPost               JobPost                @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
-  provider              Provider               @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
-  notification          Notification?          @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
-  invitationApplication InvitationApplication?
-  contract              Contract?
-  milestones            Milestone[]
+  jobPost      JobPost       @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+  provider     Provider      @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+  notification Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
+  contract     Contract?
+  milestones   Milestone[]
 
   @@unique([post_id , provider_id])
+  @@index([provider_id])
   @@map("job_applications")
 }
 
@@ -310,29 +306,19 @@ model JobInvitation {
   message     String?          @db.Text
   status      InvitationStatus @default(PENDING)
 
-  jobPost               JobPost                @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
-  provider              Provider               @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
-  notification          Notification?          @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
-  invitationApplication InvitationApplication?
+  jobPost      JobPost       @relation(fields: [post_id], references: [post_id], onDelete: Cascade)
+  provider     Provider      @relation(fields: [provider_id], references: [u_id], onDelete: Cascade)
+  notification Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
 
   @@unique([post_id , provider_id])
   @@map("job_invitations")
 }
 
-model InvitationApplication {
-  inv_id String @id @db.Uuid
-  app_id String @unique @db.Uuid
-
-  invitation  JobInvitation  @relation(fields: [inv_id], references: [inv_id], onDelete: Cascade)
-  application JobApplication @relation(fields: [app_id], references: [app_id], onDelete: Cascade)
-
-  @@map("invitation_applications")
-}
-
 model Contract {
-  c_id   String         @id @default(uuid()) @db.Uuid
-  app_id String         @unique @db.Uuid
-  status ContractStatus @default(ACTIVE)
+  c_id       String         @id @default(uuid()) @db.Uuid
+  app_id     String         @unique @db.Uuid
+  status     ContractStatus @default(ACTIVE)
+  created_at DateTime       @default(now())
 
   application       JobApplication     @relation(fields: [app_id], references: [app_id], onDelete: Restrict)
   review            Review?
@@ -393,16 +379,21 @@ model Review {
 
 model Notification {
   notification_id String             @id @default(uuid()) @db.Uuid
+  recipient_id    String             @db.Uuid
+  type            NotificationType
   message         String             @db.Text
+  link            String?
   status          NotificationStatus @default(UNREAD)
   created_at      DateTime           @default(now())
 
+  recipient      User            @relation("UserNotifications", fields: [recipient_id], references: [u_id], onDelete: Cascade)
   jobApplication JobApplication?
   jobInvitation  JobInvitation?
   milestone      Milestone?
   payment        Payment?
   chatMessage    Message?
 
+  @@index([recipient_id, status])
   @@map("notifications")
 }
 
@@ -471,6 +462,7 @@ model Message {
   notification Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
 
   @@id([chat_id, msg_id])
+  @@index([chat_id, sent_at])
   @@map("messages")
 }
 

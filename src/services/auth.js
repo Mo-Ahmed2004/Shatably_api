@@ -8,75 +8,30 @@ import {
 } from '../utils/token.js';
 import { AppError } from '../utils/customError.js';
 import { sendPasswordResetEmail } from '../utils/email.js';
+import { pick } from '../utils/object.js';
+import { ROLES } from '../utils/constants.js';
 import logger from '../utils/logger.js';
+import {
+  resolveUserRole,
+  formatProviderProfile,
+  assertUserIsNew,
+  buildUserData,
+} from './accounts.js';
 
 const authLogger = logger.child({ layer: 'service', module: 'auth' });
 
 const getResetTokenTtlMinutes = () => Number(process.env.RESET_TOKEN_EXPIRES_MINUTES) || 15;
 
-// Derives the user's primary application role from loaded role relations.
-const resolveUserRole = (user) => {
-  if (user.role) return user.role;
-  if (user.admin) return 'admin';
-  if (user.provider) return 'provider';
-  if (user.client) return 'client';
-  return null;
-};
-
-// Flattens Prisma provider relations (trades + worker/contractingCompany subtype) into the public API response shape.
-const formatProviderProfile = (provider, explicitType = null) => {
-  const { trades, worker, contractingCompany, ...providerFields } = provider;
-  const providerType =
-    explicitType ?? (worker ? 'worker' : contractingCompany ? 'contracting_company' : null);
-
-  return {
-    ...providerFields,
-    ...(providerType ? { provider_type: providerType } : {}),
-    trades: trades.map((t) => t.trade),
-    ...(worker ?? contractingCompany),
-  };
-};
-
 
 // Sign up
-const USER_FIELDS = [
-  'fname',
-  'lname',
-  'email',
-  'phone_num',
-  'city',
-  'area',
-  'street',
-  'preferred_lang',
-];
-
-const pick = (obj, keys) =>
-  Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
-
-//Checks if already exists
-const assertUserIsNew = async ({ email, phone_num }) => {
-  const existing = await authRepo.findUserByEmailOrPhone(email, phone_num);
-  if (!existing) return;
-
-  if (existing.email === email) {
-    throw new AppError('An account with this email already exists', 409);
-  }
-  throw new AppError('An account with this phone number already exists', 409);
-};
-
-const buildUserData = async (body) => ({
-  ...pick(body, USER_FIELDS),
-  password: await hashPassword(body.password),
-});
-
 export const signupClient = async (body, ip) => {
   await assertUserIsNew(body);
 
   const user = await authRepo.createClient(await buildUserData(body));
-  const session = await issueSession(user, ip, 'client');
+  const session = await issueSession(user, ip, ROLES.CLIENT);
 
-  authLogger.info({ userId: user.u_id, role: 'client' }, 'User signed up');
-  return { user: { ...user, role: 'client' }, ...session };
+  authLogger.info({ userId: user.u_id, role: ROLES.CLIENT }, 'User signed up');
+  return { user: { ...user, role: ROLES.CLIENT }, ...session };
 };
 
 export const signupProvider = async (body, ip) => {
@@ -94,10 +49,10 @@ export const signupProvider = async (body, ip) => {
     subtype: body.provider_type,
     subtypeData: pick(body, subtypeFields),
   });
-  const session = await issueSession(user, ip, 'provider');
+  const session = await issueSession(user, ip, ROLES.PROVIDER);
 
   authLogger.info(
-    { userId: user.u_id, role: 'provider', providerType: body.provider_type },
+    { userId: user.u_id, role: ROLES.PROVIDER, providerType: body.provider_type },
     'User signed up'
   );
 
@@ -106,7 +61,7 @@ export const signupProvider = async (body, ip) => {
   return {
     user: {
       ...userFields,
-      role: 'provider',
+      role: ROLES.PROVIDER,
       provider: formatProviderProfile(provider, body.provider_type),
     },
     ...session,
@@ -248,8 +203,8 @@ export const getMe = async (userId) => {
   const profile = {
     ...userFields,
     role,
-    ...(role === 'provider' && provider ? { provider: formatProviderProfile(provider) } : {}),
-    ...(role === 'admin' && admin ? { admin_role: admin.role } : {}),
+    ...(role === ROLES.PROVIDER && provider ? { provider: formatProviderProfile(provider) } : {}),
+    ...(role === ROLES.ADMIN && admin ? { admin_role: admin.role } : {}),
   };
 
   authLogger.debug({ userId, role }, 'Fetched current user profile');

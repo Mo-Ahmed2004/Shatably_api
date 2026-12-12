@@ -10,6 +10,7 @@ This document is the **mandatory rulebook** for AI coding agents and backend dev
 | [features_implementation_plan.md](./features_implementation_plan.md) | Shared-screen design, policies, status transitions, and module roadmap |
 | [backend_architecture_documentation.md](../coding-standards/backend_architecture_documentation.md) | Layered MVC + Service + Repository architecture and golden rules |
 | [testing_ci_swagger_cycle.md](../technologies/testing_ci_swagger_cycle.md) | Unit tests, PostgreSQL integration tests, Swagger validation, and GitHub CI |
+| [docs/finished-phases/](../finished-phases/) | Record of completed phases, added files, and exported functions/helpers |
 
 ---
 
@@ -17,13 +18,14 @@ This document is the **mandatory rulebook** for AI coding agents and backend dev
 
 Before writing new code or adding a new endpoint, **inspect the existing codebase first** so logic and endpoints are never duplicated.
 
-1. **Search before creating:** Scan `src/routes/`, `src/controllers/`, `src/services/`, `src/repositories/`, `src/policies/`, `src/validations/`, `src/middlewares/`, and `src/utils/` to see what already exists.
-2. **Reuse or extend existing endpoints:** Follow the *one resource, one router* rule from [features_implementation_plan.md](./features_implementation_plan.md). Never create separate per-role routers (e.g., `/client/posts`, `/provider/posts`, `/admin/posts`). Use one resource router (`/api/v1/posts`) and let policies/services scope data and permissions by `viewer`.
-3. **Reuse existing functions and helpers:** Do not recreate logic that already exists. Export, import, or generalize existing helpers instead:
-   - **Auth & user helpers (`src/services/auth.js`):** Reuse `assertUserIsNew`, `buildUserData`, `issueSession`, `formatProviderProfile` (move shared ones to a common helper/service if used across modules).
-   - **Middlewares (`src/middlewares/`):** Reuse `verifyAuth`, `allowedTo` (`authMiddleware.js`), and `validate` (`validatorMiddleware.js`).
-   - **Utilities (`src/utils/`):** Reuse `customError.js`, `logger.js`, `password.js`, `token.js`, and `email.js`.
-4. **Keep everything aligned across layers:**
+1. **Review finished phases first:** Read every file in [`docs/finished-phases/`](../finished-phases/) before planning or implementing any new phase so you know exactly what tables, helpers, constants, validators, policies, middlewares, and OpenAPI components already exist and how to reuse them.
+2. **Search before creating:** Scan `src/routes/`, `src/controllers/`, `src/services/`, `src/repositories/`, `src/policies/`, `src/validations/`, `src/middlewares/`, and `src/utils/` to see what already exists.
+3. **Reuse or extend existing endpoints:** Follow the *one resource, one router* rule from [features_implementation_plan.md](./features_implementation_plan.md). Never create separate per-role routers (e.g., `/client/posts`, `/provider/posts`, `/admin/posts`). Use one resource router (`/api/v1/posts`) and let policies/services scope data and permissions by `viewer`.
+4. **Reuse existing functions and helpers:** Do not recreate logic that already exists. Export, import, or generalize existing helpers instead:
+   - **Shared helpers & services:** Reuse `src/services/accounts.js` (`assertUserIsNew`, `buildUserData`, `resolveUserRole`, `formatProviderProfile`), `src/services/auth.js` (`issueSession`), `src/services/notifications.js` (`notify`, `notifyMany`), `src/policies/transitions.js`, and `src/repositories/transaction.js` (`runInTransaction`).
+   - **Middlewares (`src/middlewares/`):** Reuse `verifyAuth`, `allowedTo`, `requireAdminRole`, `resolveMe` (`authMiddleware.js`), `uploadImage` / `uploadImages` / `uploadDocs` (`uploadMiddleware.js`), and `validate` (`validatorMiddleware.js`).
+   - **Utilities (`src/utils/`):** Reuse `constants.js`, `pagination.js`, `object.js`, `storage.js`, `customError.js`, `logger.js`, `password.js`, `token.js`, and `email.js`.
+5. **Keep everything aligned across layers:**
    - **File naming:** `src/routes/<module>.js`, `src/controllers/<module>.js`, `src/services/<module>.js`, `src/repositories/<module>.js`, `src/policies/<module>.js`, `src/validations/<module>Validator.js`, and `docs/yaml/<module>.yaml`.
    - **Route prefix:** Mount every module router in `src/app.js` under `/api/v1/<resource>`.
    - **Response envelope:** Always return `{ status: 'success', data: ... }` (or `{ status: 'success', message: ... }` for action-only responses, `204` with no body for logout/empty deletes). For paginated lists, use `{ status: 'success', data: { items, meta: { page, limit, total, pages } } }`.

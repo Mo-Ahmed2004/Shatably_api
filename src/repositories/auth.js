@@ -53,9 +53,13 @@ export const findUserProfileById = (u_id) => {
   });
 };
 
-export const findUserByEmailOrPhone = (email, phone_num) => {
+// excludeUserId: ignore this user's own row (profile edits need "taken by someone ELSE")
+export const findUserByEmailOrPhone = (email, phone_num, excludeUserId = null) => {
   return prisma.user.findFirst({
-    where: { OR: [{ email }, { phone_num }] },
+    where: {
+      OR: [{ email }, { phone_num }],
+      ...(excludeUserId && { NOT: { u_id: excludeUserId } }),
+    },
     select: { email: true, phone_num: true },
   });
 };

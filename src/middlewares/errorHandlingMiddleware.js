@@ -44,12 +44,27 @@ function handleJSONSyntaxError(err) {
   return new AppError("Malformed JSON in request body", 400);
 }
 
+//Multer (file upload) limits
+function handleMulterError(err) {
+  if (err.name !== "MulterError") return null;
+  switch (err.code) {
+    case "LIMIT_FILE_SIZE":
+      return new AppError("File is too large", 400);
+    case "LIMIT_FILE_COUNT":
+    case "LIMIT_UNEXPECTED_FILE":
+      return new AppError("Too many files or unexpected file field", 400);
+    default:
+      return new AppError("Invalid file upload", 400);
+  }
+}
+
 
 const normalizers = [
   handleZodError,
   handlePrismaKnownError,
   handlePrismaValidationError,
   handleJSONSyntaxError,
+  handleMulterError,
 ];
 
 //Response Helpers(Dev/Prod)
