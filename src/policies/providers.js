@@ -1,4 +1,4 @@
-import { ProviderDocStatus, UserStatus } from '@prisma/client';
+import { JobPostStatus, ProviderDocStatus, UserStatus } from '@prisma/client';
 import { ROLES } from '../utils/constants.js';
 
 // Relationship
@@ -33,12 +33,19 @@ export const canSeeContact = (viewer, provider, { hasContract = false } = {}) =>
 export const canViewDocs = (viewer) => viewer?.role === ROLES.ADMIN;
 
 // Permissions & list scope
-export const providerPermissions = (viewer, provider) => {
+// ctx (optional, from `GET /providers?forPost=`): { forPostOwned, postStatus, alreadyInvited, alreadyApplied }
+export const providerPermissions = (viewer, provider, ctx = {}) => {
   const rel = relationToProvider(viewer, provider);
   return {
     canEdit: rel === 'self',
     canVerify: rel === 'admin',
     canViewDocs: rel === 'admin',
+    canInvite:
+      Boolean(ctx.forPostOwned) &&
+      ctx.postStatus === JobPostStatus.OPEN &&
+      canViewProvider(viewer, provider) &&
+      !ctx.alreadyInvited &&
+      !ctx.alreadyApplied,
   };
 };
 

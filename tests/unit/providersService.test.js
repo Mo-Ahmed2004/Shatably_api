@@ -1,6 +1,12 @@
 import { describe, it, before, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { NotificationType, ProviderDocStatus, UserStatus, trade_types } from '@prisma/client';
+import {
+  JobPostStatus,
+  NotificationType,
+  ProviderDocStatus,
+  UserStatus,
+  trade_types,
+} from '@prisma/client';
 import { ROLES, STORAGE } from '../../src/utils/constants.js';
 
 process.env.NODE_ENV = 'test';
@@ -9,6 +15,7 @@ process.env.LOG_LEVEL = 'silent';
 const mockTx = { __tx: true };
 
 const mockProviderRepo = {
+  providerSummarySelect: {},
   search: mock.fn(),
   findProfileById: mock.fn(),
   isVerified: mock.fn(),
@@ -18,6 +25,18 @@ const mockProviderRepo = {
   createDocs: mock.fn(),
   deleteDoc: mock.fn(),
   updateDocStatus: mock.fn(),
+};
+
+const mockPostRepo = {
+  findById: mock.fn(),
+};
+
+const mockApplicationRepo = {
+  listProviderIdsForPost: mock.fn(),
+};
+
+const mockInvitationRepo = {
+  listProviderIdsForPost: mock.fn(),
 };
 
 const mockStorage = {
@@ -39,6 +58,9 @@ let providerService;
 
 before(async () => {
   mock.module('../../src/repositories/providers.js', { exports: mockProviderRepo });
+  mock.module('../../src/repositories/posts.js', { exports: mockPostRepo });
+  mock.module('../../src/repositories/applications.js', { exports: mockApplicationRepo });
+  mock.module('../../src/repositories/invitations.js', { exports: mockInvitationRepo });
   mock.module('../../src/repositories/transaction.js', { exports: mockTransaction });
   mock.module('../../src/services/notifications.js', { exports: mockNotifications });
   mock.module('../../src/utils/storage.js', { exports: mockStorage });
@@ -78,7 +100,10 @@ describe('providersService', () => {
   const adminViewer = { u_id: 'admin-1', role: ROLES.ADMIN };
 
   beforeEach(() => {
-    Object.values(mockProviderRepo).forEach((fn) => fn.mock.resetCalls());
+    Object.values(mockProviderRepo).forEach((fn) => fn.mock?.resetCalls());
+    [mockPostRepo, mockApplicationRepo, mockInvitationRepo].forEach((group) =>
+      Object.values(group).forEach((fn) => fn.mock.resetCalls())
+    );
     Object.values(mockStorage).forEach((fn) => fn.mock.resetCalls());
     mockNotifications.notify.mock.resetCalls();
     mockTransaction.runInTransaction.mock.resetCalls();
@@ -119,7 +144,95 @@ describe('providersService', () => {
         canEdit: false,
         canVerify: false,
         canViewDocs: false,
+        canInvite: false,
       });
+    });
+  });
+
+  describe('searchProviders with forPost (invite screen)', () => {
+    const postId = 'post-1';
+    const makeOtherProvider = (u_id) =>
+      makeProviderRecord({ u_id, user: { ...makeProviderRecord().user, u_id } });
+
+    it('adds alreadyInvited / alreadyApplied / canInvite for the owning client', async () => {
+      mockProviderRepo.search.mock.mockImplementationOnce(async () => ({
+        items: [makeProviderRecord(), makeOtherProvider('prov-2'), makeOtherProvider('prov-3')],
+        total: 3,
+      }));
+      mockPostRepo.findById.mock.mockImplementationOnce(async () => ({
+        post_id: postId,
+        posted_by: 'client-1',
+        status: JobPostStatus.OPEN,
+      }));
+      mockInvitationRepo.listProviderIdsForPost.mock.mockImplementationOnce(async () => [
+        { provider_id: 'prov-1' },
+      ]);
+      mockApplicationRepo.listProviderIdsForPost.mock.mockImplementationOnce(async () => [
+        { provider_id: 'prov-2' },
+      ]);
+
+      const res = await providerService.searchProviders(clientViewer, {
+        page: 1,
+        limit: 20,
+        forPost: postId,
+      });
+
+      assert.equal('forPost' in mockProviderRepo.search.mock.calls[0].arguments[0], false);
+      const [invited, applied, fresh] = res.items;
+      assert.deepEqual(
+        [invited.alreadyInvited, invited.alreadyApplied, invited.permissions.canInvite],
+        [true, false, false]
+      );
+      assert.deepEqual(
+        [applied.alreadyInvited, applied.alreadyApplied, applied.permissions.canInvite],
+        [false, true, false]
+      );
+      assert.deepEqual(
+        [fresh.alreadyInvited, fresh.alreadyApplied, fresh.permissions.canInvite],
+        [false, false, true]
+      );
+    });
+
+    it('turns canInvite off when the post is no longer OPEN', async () => {
+      mockProviderRepo.search.mock.mockImplementationOnce(async () => ({
+        items: [makeProviderRecord()],
+        total: 1,
+      }));
+      mockPostRepo.findById.mock.mockImplementationOnce(async () => ({
+        post_id: postId,
+        posted_by: 'client-1',
+        status: JobPostStatus.IN_PROGRESS,
+      }));
+      mockInvitationRepo.listProviderIdsForPost.mock.mockImplementationOnce(async () => []);
+      mockApplicationRepo.listProviderIdsForPost.mock.mockImplementationOnce(async () => []);
+
+      const res = await providerService.searchProviders(clientViewer, { page: 1, limit: 20, forPost: postId });
+      assert.equal(res.items[0].permissions.canInvite, false);
+    });
+
+    it('ignores forPost for anyone but the owning client (no flags, no error)', async () => {
+      const viewers = [
+        { u_id: 'client-2', role: ROLES.CLIENT },
+        providerViewer,
+        adminViewer,
+      ];
+      for (const viewer of viewers) {
+        mockProviderRepo.search.mock.mockImplementationOnce(async () => ({
+          items: [makeProviderRecord()],
+          total: 1,
+        }));
+        mockPostRepo.findById.mock.mockImplementationOnce(async () => ({
+          post_id: postId,
+          posted_by: 'client-1',
+          status: JobPostStatus.OPEN,
+        }));
+
+        const res = await providerService.searchProviders(viewer, { page: 1, limit: 20, forPost: postId });
+        assert.equal('alreadyInvited' in res.items[0], false);
+        assert.equal('permissions' in res.items[0], false);
+      }
+      assert.equal(mockInvitationRepo.listProviderIdsForPost.mock.callCount(), 0);
+      assert.equal(mockApplicationRepo.listProviderIdsForPost.mock.callCount(), 0);
     });
   });
 

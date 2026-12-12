@@ -1,0 +1,524 @@
+tags:
+  - name: Applications
+    description: Provider applications to job posts (bid + milestones), and the accept / decline / withdraw flow that creates contracts.
+
+paths:
+  /api/v1/posts/{postId}/applications:
+    post:
+      tags: [Applications]
+      summary: Apply to a post
+      description: |
+        Verified providers only, on an OPEN post they haven't applied to. Milestone amounts must add up to the bid, and every due date must be on or after the start date (which can't be in the past).
+        One transaction: application + milestones (PENDING), a matching PENDING invitation becomes ACCEPTED (**accepting an invitation = applying**), and the post owner is notified (`NEW_APPLICATION`, plus `INVITATION_STATUS` when an invitation was accepted).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateApplicationRequest'
+            example:
+              bid: 1500
+              message: I can start next week with my own tools
+              start_date: '2027-01-10'
+              duration: 3 weeks
+              milestones:
+                - title: Replace pipes
+                  description: Kitchen and bathroom supply lines
+                  amount: 1000
+                  due_date: '2027-01-17'
+                - title: Finishing
+                  amount: 500
+                  due_date: '2027-01-31'
+      responses:
+        '201':
+          description: Application submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationSingleResponse'
+        '400':
+          description: Validation failed (e.g. `Milestone amounts must add up to the bid`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not a provider, or `Your account must be verified before you can apply`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`This post is no longer accepting applications` or `You have already applied to this post`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/applications:
+    get:
+      tags: [Applications]
+      summary: List applications scoped to the viewer
+      description: provider → own applications; client → applications on own posts; admin → all. The scope always wins over the filters.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ApplicationStatus'
+        - name: postId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated applications, each with the viewer's permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/applications/{appId}:
+    get:
+      tags: [Applications]
+      summary: View an application with its milestones
+      description: Visible to the applicant, the post owner and admins; anyone else gets 404.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppIdPath'
+      responses:
+        '200':
+          description: Application details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationDetailsResponse'
+        '400':
+          description: Invalid appId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Applications]
+      summary: Edit a pending application
+      description: Applicant only, while PENDING. Sending `milestones` replaces them all. A partial edit is re-checked against the stored values (sum = bid, due dates ≥ start date).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateApplicationRequest'
+            example:
+              bid: 1600
+              milestones:
+                - title: Replace pipes
+                  amount: 1100
+                  due_date: '2027-01-17'
+                - title: Finishing
+                  amount: 500
+                  due_date: '2027-01-31'
+      responses:
+        '200':
+          description: Application updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationSingleResponse'
+        '400':
+          description: Validation failed, empty body, or milestones no longer match the stored bid / start date
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`Only pending applications can be edited`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/applications/{appId}/status:
+    patch:
+      tags: [Applications]
+      summary: Accept, decline or withdraw an application
+      description: |
+        Follows the application transitions table:
+        - post owner or admin: PENDING → ACCEPTED or REJECTED (only while the post is OPEN or IN_PROGRESS)
+        - applicant: PENDING → WITHDRAWN
+
+        **ACCEPTED** creates the contract in the same transaction, moves an OPEN post to IN_PROGRESS and notifies the provider. Other applications are **not** rejected (a post can hire several providers).
+        **REJECTED** notifies the provider (with `reason`). **WITHDRAWN** notifies the post owner.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/AppIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationStatusRequest'
+            example:
+              status: ACCEPTED
+      responses:
+        '200':
+          description: Status changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationSingleResponse'
+        '400':
+          description: Invalid appId or status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Transition not allowed from the current status, post closed, or the status was changed concurrently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    AppIdPath:
+      name: appId
+      in: path
+      required: true
+      description: Application UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ApplicationStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, REJECTED, WITHDRAWN]
+
+    MilestoneStatus:
+      type: string
+      enum: [PENDING, IN_PROGRESS, SUBMITTED, COMPLETED, REJECTED]
+
+    ProviderSummary:
+      type: object
+      description: Small provider card shown inside applications and invitations (never contact details)
+      required: [u_id, fname, lname, city, provider_type]
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        fname:
+          type: string
+          example: Mona
+        lname:
+          type: string
+          example: Hassan
+        city:
+          type: string
+          example: Giza
+        avg_rating:
+          type: string
+          nullable: true
+          example: '4.75'
+        provider_type:
+          type: string
+          enum: [worker, contracting_company]
+        company_name:
+          type: string
+          description: Present when provider_type=contracting_company
+
+    JobPostSummary:
+      type: object
+      required: [post_id, title, status, posted_by]
+      properties:
+        post_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: Renovate kitchen
+        status:
+          $ref: '#/components/schemas/JobPostStatus'
+        posted_by:
+          type: string
+          format: uuid
+
+    MilestoneInput:
+      type: object
+      required: [title, amount, due_date]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+        amount:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+        due_date:
+          type: string
+          format: date
+          description: On or after the application's start_date
+
+    Milestone:
+      type: object
+      required: [m_id, title, amount, due_date, status]
+      properties:
+        m_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        amount:
+          type: string
+          description: Decimal(12,2) serialised as a string
+          example: '1000'
+        due_date:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/MilestoneStatus'
+
+    ApplicationPermissions:
+      type: object
+      description: UI hints for the Accept / Decline / Withdraw / Edit buttons; every action is still enforced by the server
+      required: [canAccept, canDecline, canWithdraw, canEdit]
+      properties:
+        canAccept:
+          type: boolean
+          description: Post owner or admin, application PENDING, post OPEN or IN_PROGRESS
+        canDecline:
+          type: boolean
+          description: Same rule as canAccept
+        canWithdraw:
+          type: boolean
+          description: Applicant, application PENDING
+        canEdit:
+          type: boolean
+          description: Applicant, application PENDING
+
+    Application:
+      type: object
+      required: [app_id, post_id, provider_id, bid, start_date, duration, status, milestones]
+      properties:
+        app_id:
+          type: string
+          format: uuid
+        post_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          format: uuid
+        bid:
+          type: string
+          description: Decimal(12,2) serialised as a string
+          example: '1500'
+        message:
+          type: string
+          nullable: true
+        start_date:
+          type: string
+          format: date-time
+        duration:
+          type: string
+          example: 3 weeks
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        jobPost:
+          $ref: '#/components/schemas/JobPostSummary'
+        provider:
+          $ref: '#/components/schemas/ProviderSummary'
+        milestones:
+          type: array
+          items:
+            $ref: '#/components/schemas/Milestone'
+        contract:
+          type: object
+          nullable: true
+          description: Set once the application is ACCEPTED
+          properties:
+            c_id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              enum: [ACTIVE, COMPLETED, TERMINATED]
+
+    ApplicationWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/Application'
+        - type: object
+          required: [permissions]
+          properties:
+            permissions:
+              $ref: '#/components/schemas/ApplicationPermissions'
+
+    CreateApplicationRequest:
+      type: object
+      required: [bid, start_date, duration, milestones]
+      properties:
+        bid:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+          description: Must equal the sum of the milestone amounts
+        message:
+          type: string
+          maxLength: 2000
+        start_date:
+          type: string
+          format: date
+          description: Today or later
+        duration:
+          type: string
+          minLength: 1
+          maxLength: 50
+        milestones:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MilestoneInput'
+
+    UpdateApplicationRequest:
+      type: object
+      minProperties: 1
+      description: Any subset of the create fields; `milestones` replaces the whole list
+      properties:
+        bid:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+        message:
+          type: string
+          maxLength: 2000
+        start_date:
+          type: string
+          format: date
+        duration:
+          type: string
+          minLength: 1
+          maxLength: 50
+        milestones:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/MilestoneInput'
+
+    ApplicationStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ApplicationStatus'
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional; included in the provider's notification when an application is declined
+
+    ApplicationListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ApplicationWithPermissions'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    ApplicationSingleResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [application]
+          properties:
+            application:
+              $ref: '#/components/schemas/ApplicationWithPermissions'
+
+    ApplicationDetailsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [application, permissions]
+          properties:
+            application:
+              $ref: '#/components/schemas/Application'
+            permissions:
+              $ref: '#/components/schemas/ApplicationPermissions'

@@ -74,16 +74,19 @@ describe('providersPolicy', () => {
       canEdit: true,
       canVerify: false,
       canViewDocs: false,
+      canInvite: false,
     });
     assert.deepEqual(providerPermissions(adminViewer, approvedActive), {
       canEdit: false,
       canVerify: true,
       canViewDocs: true,
+      canInvite: false,
     });
     assert.deepEqual(providerPermissions(clientViewer, approvedActive), {
       canEdit: false,
       canVerify: false,
       canViewDocs: false,
+      canInvite: false,
     });
   });
 

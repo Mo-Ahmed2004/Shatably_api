@@ -27,6 +27,7 @@ export const searchProvidersQuery = paginationQuery.extend({
   maxHourlyRate: z.coerce.number().positive().optional(),
   doc_status: z.enum(Object.values(ProviderDocStatus)).optional(),
   sort: sortField(['rating', 'hourly_rate', 'newest']),
+  forPost: z.uuid('forPost must be a valid id').optional(), // invite screen flags (owning client only)
 });
 
 // Body

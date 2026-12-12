@@ -22,6 +22,16 @@ const providerProfileSelect = {
   contractingCompany: { select: { name: true, rep_title: true, found_at: true } },
 };
 
+// Small provider card embedded in applications / invitations (never contact details).
+// worker / contractingCompany are selected only to derive provider_type (and the company name).
+export const providerSummarySelect = {
+  u_id: true,
+  avg_rating: true,
+  user: { select: { fname: true, lname: true, city: true } },
+  worker: { select: { provider_id: true } },
+  contractingCompany: { select: { name: true } },
+};
+
 const buildOrderBy = (sort) => {
   if (sort === 'rating') {
     return [{ avg_rating: { sort: 'desc', nulls: 'last' } }, { user: { created_at: 'desc' } }];

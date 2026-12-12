@@ -26,7 +26,7 @@ after(async () => {
 });
 
 describe('Swagger / OpenAPI documentation', () => {
-  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all auth, users, providers, and posts routes', () => {
+  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all auth, users, providers, posts, applications, and invitations routes', () => {
     const spec = swaggerJsdoc({ ...swaggerOptions, failOnErrors: true });
 
     assert.equal(spec.openapi, '3.0.0');
@@ -63,6 +63,15 @@ describe('Swagger / OpenAPI documentation', () => {
       ['patch', '/api/v1/posts/{postId}/status'],
       ['post', '/api/v1/posts/{postId}/photos'],
       ['delete', '/api/v1/posts/{postId}/photos/{photoId}'],
+      ['post', '/api/v1/posts/{postId}/applications'],
+      ['post', '/api/v1/posts/{postId}/invitations'],
+      ['get', '/api/v1/applications'],
+      ['get', '/api/v1/applications/{appId}'],
+      ['patch', '/api/v1/applications/{appId}'],
+      ['patch', '/api/v1/applications/{appId}/status'],
+      ['get', '/api/v1/invitations'],
+      ['patch', '/api/v1/invitations/{invId}/status'],
+      ['delete', '/api/v1/invitations/{invId}'],
     ];
 
     for (const [method, path] of expectedRoutes) {
