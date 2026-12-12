@@ -15,12 +15,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
-    name: Build & Publish Swagger UI
+  build:
+    name: Build Swagger UI
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     env:
       SERVER_URL: ${{ vars.SERVER_URL || 'http://localhost:3000' }}
@@ -49,6 +46,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/swagger-pages
 
+  deploy:
+    name: Publish Swagger UI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
