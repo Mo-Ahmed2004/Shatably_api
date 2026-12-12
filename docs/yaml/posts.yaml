@@ -1,0 +1,712 @@
+tags:
+  - name: Posts
+    description: Job posts shared by every role. Lists and details are scoped by the viewer (client, provider, admin); photos live in the public storage bucket.
+
+paths:
+  /api/v1/posts:
+    get:
+      tags: [Posts]
+      summary: List posts scoped to the viewer
+      description: |
+        One endpoint for every role; the scope always wins over the query.
+        - **client**: their own posts ("My posts"), any status.
+        - **provider**: OPEN posts only (job search).
+        - **admin**: all posts (Posts tab).
+
+        The `status` filter is **honoured for admins only**; it is ignored for clients and providers.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive search in title and description
+          schema:
+            type: string
+            maxLength: 100
+        - name: trade
+          in: query
+          required: false
+          description: Only posts that need this trade
+          schema:
+            $ref: '#/components/schemas/TradeType'
+        - name: city
+          in: query
+          required: false
+          description: Case-insensitive substring match on the post location
+          schema:
+            type: string
+            maxLength: 100
+        - name: property_type
+          in: query
+          required: false
+          description: Case-insensitive exact match on the property type
+          schema:
+            type: string
+            maxLength: 50
+        - name: minBudget
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+        - name: maxBudget
+          in: query
+          required: false
+          description: Must be greater than or equal to minBudget
+          schema:
+            type: number
+            exclusiveMinimum: true
+            minimum: 0
+        - name: status
+          in: query
+          required: false
+          description: Filter by post status (admins only; ignored for other roles)
+          schema:
+            $ref: '#/components/schemas/JobPostStatus'
+        - name: sort
+          in: query
+          required: false
+          description: Sort order (default newest)
+          schema:
+            type: string
+            enum: [newest, budget_high, budget_low]
+      responses:
+        '200':
+          description: Paginated posts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostListResponse'
+        '400':
+          description: Invalid query parameters (e.g. minBudget greater than maxBudget)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Posts]
+      summary: Create a job post (multipart)
+      description: |
+        Creates the post, its trades and up to 10 photos in one write. Photos (JPEG, PNG or WebP, max 5 MB each) are stored in the public bucket under `post-photos/`.
+        Multipart sends every field as text, so `trades` is a JSON string. Malformed JSON returns 400 `Trades must be valid JSON`.
+        A JSON body (`application/json`, no photos) is also accepted.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreatePostRequest'
+            encoding:
+              photos:
+                contentType: image/jpeg, image/png, image/webp
+            examples:
+              kitchen:
+                summary: Kitchen renovation with two trades
+                value:
+                  title: Renovate kitchen
+                  description: Replace the sink pipes and repaint the walls
+                  property_type: Apartment
+                  property_space: 120 m2
+                  location: Nasr City, Cairo
+                  budget: 15000
+                  trades: '[{"type":"PLUMBING","count":1},{"type":"PAINTING","count":2}]'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePostJsonRequest'
+            example:
+              title: Renovate kitchen
+              property_type: Apartment
+              location: Nasr City, Cairo
+              budget: 15000
+              trades:
+                - type: PLUMBING
+                  count: 1
+      responses:
+        '201':
+          description: Post created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostSingleResponse'
+        '400':
+          description: Validation failed, malformed trades JSON, unsupported file type, file too large, or more than 10 photos
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/posts/recommended:
+    get:
+      tags: [Posts]
+      summary: Recommended OPEN posts for the provider
+      description: OPEN posts whose trades overlap the provider's trades, excluding posts the provider already applied to. Ranked by +2 when the location contains the provider's city, +1 per matching trade, then newest. At most 20 posts. Empty when the provider has no trades.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Recommended posts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostItemsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/posts/{postId}:
+    get:
+      tags: [Posts]
+      summary: Post details (shared screen)
+      description: |
+        Same endpoint for every role, with `permissions` computed for the viewer.
+        Owner and admins see every status. Providers see OPEN posts, or posts they applied to or were invited to.
+        Other clients get 404.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      responses:
+        '200':
+          description: Post details with viewer permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostDetailsResponse'
+        '400':
+          description: Invalid postId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Posts]
+      summary: Edit a post
+      description: Owner only, while the post is OPEN and has no accepted application. Sending `trades` replaces the whole list.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePostRequest'
+            example:
+              title: Renovate kitchen and bathroom
+              trades:
+                - type: PLUMBING
+                  count: 2
+      responses:
+        '200':
+          description: Post updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostSingleResponse'
+        '400':
+          description: Validation failed or empty body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Post is not OPEN (`Only open posts can be edited`) or has an accepted application (`Posts with an accepted application cannot be edited`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/posts/{postId}/status:
+    patch:
+      tags: [Posts]
+      summary: Change a post's status
+      description: |
+        Follows the jobPost transitions table:
+        - owner: OPEN → CANCELLED, IN_PROGRESS → COMPLETED
+        - admin: OPEN → BANNED, IN_PROGRESS → CANCELLED or BANNED, BANNED → OPEN
+
+        CANCELLED and BANNED reject every PENDING application and delete every PENDING invitation in the same transaction, notifying each affected provider. BANNED also notifies the owner (`POST_STATUS`, includes `reason`). Re-opening a banned post notifies the owner.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostStatusRequest'
+            example:
+              status: BANNED
+              reason: Duplicate listing
+      responses:
+        '200':
+          description: Status changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostSingleResponse'
+        '400':
+          description: Invalid postId or status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Transition not allowed from the current status, or the status was changed concurrently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/posts/{postId}/photos:
+    post:
+      tags: [Posts]
+      summary: Add photos to a post
+      description: Owner only, while the post is OPEN. A post can hold at most 10 photos in total (existing + new).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photos]
+              properties:
+                photos:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: Photos added; returns the updated post
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostSingleResponse'
+        '400':
+          description: No photos, unsupported file type, or file too large
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Post is not OPEN, or the post would exceed 10 photos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/posts/{postId}/photos/{photoId}:
+    delete:
+      tags: [Posts]
+      summary: Remove a photo from a post
+      description: Owner only, while the post is OPEN. Deletes the row and the stored object.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+        - name: photoId
+          in: path
+          required: true
+          description: Photo UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Photo removed
+        '400':
+          description: Invalid postId or photoId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Post is not OPEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    PostIdPath:
+      name: postId
+      in: path
+      required: true
+      description: Post UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    JobPostStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, COMPLETED, CANCELLED, BANNED]
+
+    PostTradeNeed:
+      type: object
+      required: [type, count]
+      properties:
+        type:
+          $ref: '#/components/schemas/TradeType'
+        count:
+          type: integer
+          minimum: 1
+          maximum: 50
+          example: 2
+
+    PostPhoto:
+      type: object
+      required: [id, url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Public URL computed at read time from the stored object key
+          example: https://storage.example.neon.tech/shatably-public/post-photos/3f6c1a0e-8a7b-4c55-9f0e-2c1d2e3f4a5b.png
+
+    PostClient:
+      type: object
+      required: [u_id, fname, lname, city]
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        fname:
+          type: string
+          example: Ahmed
+        lname:
+          type: string
+          example: Ali
+        city:
+          type: string
+          example: Cairo
+
+    Post:
+      type: object
+      required: [post_id, posted_by, title, property_type, location, status, created_at, trades, photos]
+      properties:
+        post_id:
+          type: string
+          format: uuid
+        posted_by:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 150
+          example: Renovate kitchen
+        description:
+          type: string
+          nullable: true
+          maxLength: 5000
+        property_type:
+          type: string
+          maxLength: 50
+          example: Apartment
+        property_space:
+          type: string
+          nullable: true
+          maxLength: 50
+          example: 120 m2
+        location:
+          type: string
+          maxLength: 200
+          example: Nasr City, Cairo
+        budget:
+          type: string
+          nullable: true
+          description: Decimal(12,2) serialised as a string
+          example: '15000'
+        status:
+          $ref: '#/components/schemas/JobPostStatus'
+        created_at:
+          type: string
+          format: date-time
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostTradeNeed'
+        photos:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/PostPhoto'
+        client:
+          $ref: '#/components/schemas/PostClient'
+
+    PostPermissions:
+      type: object
+      description: UI hints for the viewer; every action is still enforced by the server
+      required: [canEdit, canInvite, canAddPhotos, canViewApplications, canApply, canWithdraw, allowedStatuses]
+      properties:
+        canEdit:
+          type: boolean
+          description: Owner, post OPEN, no accepted application
+        canInvite:
+          type: boolean
+          description: Owner, post OPEN
+        canAddPhotos:
+          type: boolean
+          description: Owner, post OPEN
+        canViewApplications:
+          type: boolean
+          description: Owner or admin
+        canApply:
+          type: boolean
+          description: Verified provider, post OPEN, not applied yet
+        canWithdraw:
+          type: boolean
+          description: Provider with a PENDING application
+        allowedStatuses:
+          type: array
+          description: Statuses the viewer may move the post to right now
+          items:
+            $ref: '#/components/schemas/JobPostStatus'
+
+    PostDetails:
+      type: object
+      required: [post, permissions]
+      properties:
+        post:
+          $ref: '#/components/schemas/Post'
+        permissions:
+          $ref: '#/components/schemas/PostPermissions'
+
+    CreatePostRequest:
+      type: object
+      required: [title, property_type, location, trades]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 5000
+        property_type:
+          type: string
+          minLength: 1
+          maxLength: 50
+        property_space:
+          type: string
+          maxLength: 50
+        location:
+          type: string
+          minLength: 1
+          maxLength: 200
+        budget:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+        trades:
+          type: string
+          description: 'JSON array of { type, count } (count 1-50, each type at most once, at least one item)'
+          example: '[{"type":"PLUMBING","count":1},{"type":"PAINTING","count":2}]'
+        photos:
+          type: array
+          maxItems: 10
+          description: JPEG, PNG or WebP, max 5 MB each
+          items:
+            type: string
+            format: binary
+
+    CreatePostJsonRequest:
+      type: object
+      required: [title, property_type, location, trades]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 5000
+        property_type:
+          type: string
+          minLength: 1
+          maxLength: 50
+        property_space:
+          type: string
+          maxLength: 50
+        location:
+          type: string
+          minLength: 1
+          maxLength: 200
+        budget:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+        trades:
+          type: array
+          minItems: 1
+          description: Each trade type can appear only once
+          items:
+            $ref: '#/components/schemas/PostTradeNeed'
+
+    UpdatePostRequest:
+      type: object
+      minProperties: 1
+      description: Any subset of the create fields; `trades` replaces the whole list
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 5000
+        property_type:
+          type: string
+          minLength: 1
+          maxLength: 50
+        property_space:
+          type: string
+          maxLength: 50
+        location:
+          type: string
+          minLength: 1
+          maxLength: 200
+        budget:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 9999999999.99
+        trades:
+          type: array
+          minItems: 1
+          description: Each trade type can appear only once
+          items:
+            $ref: '#/components/schemas/PostTradeNeed'
+
+    PostStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/JobPostStatus'
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional; included in the owner's notification when a post is banned
+
+    PostListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Post'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    PostItemsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              maxItems: 20
+              items:
+                $ref: '#/components/schemas/Post'
+
+    PostSingleResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [post]
+          properties:
+            post:
+              $ref: '#/components/schemas/Post'
+
+    PostDetailsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: '#/components/schemas/PostDetails'
