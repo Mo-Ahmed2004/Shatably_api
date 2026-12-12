@@ -681,10 +681,10 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `GET /providers` | any | Search with filters `q, trade, city, type (worker\|contracting_company), minRating, maxHourlyRate`, sort `rating\|hourly_rate\|newest`. **Scope:** non-admins only see `ACTIVE` users with `doc_status = APPROVED`; admins see all and can filter `doc_status` (this is the admin **Docs** tab). Optional `forPost=<postId>`: adds `alreadyInvited` / `alreadyApplied` to each item and `permissions.canInvite` for the owning client (the "+" buttons in the invite screen). |
 | `GET /providers/:providerId` | any | Public profile: name, city, description, trades, subtype info, avg_rating, portfolio. Email/phone only for self, admin, or a client with a contract with this provider. `permissions: { canEdit, canInvite, canChat, canVerify }`. |
 | `PATCH /providers/me` | provider | `description`, `trades` (replace the set in one transaction), worker fields **or** company fields depending on the existing subtype. Validator built from the signup schemas with `.partial()` so the rules are not duplicated. |
-| `GET /providers/:providerId/docs` | provider (self) / admin | Use `resolveMe`. Returns metadata + an authorised download URL (docs live in the private Neon bucket, see [§11](#11-file-uploads)). |
+| `GET /providers/:providerId/docs` | admin | Returns metadata + an authorised download URL (docs live in the private Neon bucket, see [§11](#11-file-uploads)). |
 | `POST /providers/me/docs` | provider | Multipart upload. If `doc_status` is `REJECTED`, reset it to `PENDING`. |
 | `DELETE /providers/me/docs/:docId` | provider | Only while status ≠ `APPROVED`. |
-| `PATCH /providers/:providerId/doc-status` | admin | `statusBody(ProviderDocStatus)`. Set `verified_by_admin_id`, `verified_at`, notify provider (`DOC_STATUS`, include `reason`). |
+| `PATCH /providers/:providerId/doc-status` | admin | `statusBody(ProviderDocStatus)`. Set `verified_by_admin_id`, `verified_at`, notify provider (`DOC_STATUS`). |
 | `GET /providers/:providerId/portfolio` | any | Portfolio items with images (through `ContractPortfolio → Contract → Application.provider_id`). |
 | `POST /providers/me/portfolio` | provider | `{ contract_id, title, description }` + images. Contract must be the provider's and `COMPLETED`, one per contract (unique). |
 | `PATCH /providers/me/portfolio/:pid`, `DELETE /providers/me/portfolio/:pid` | provider | Owner only. |

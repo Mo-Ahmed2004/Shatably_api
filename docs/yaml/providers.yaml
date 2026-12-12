@@ -1,0 +1,583 @@
+tags:
+  - name: Providers
+    description: Provider search, public profiles, provider-only settings, verification documents, and admin verification review
+
+paths:
+  /api/v1/providers:
+    get:
+      tags: [Providers]
+      summary: Search and list providers
+      description: Non-admins only see ACTIVE providers with doc_status=APPROVED (any doc_status query parameter is ignored). Admins see all providers and may filter by doc_status. Contact details (email, phone_num) are never returned in search results.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive search across provider name, description, and company name
+          schema:
+            type: string
+            maxLength: 100
+        - name: trade
+          in: query
+          required: false
+          description: Filter by trade specialization
+          schema:
+            $ref: '#/components/schemas/TradeType'
+        - name: city
+          in: query
+          required: false
+          description: Filter by city (case-insensitive substring match)
+          schema:
+            type: string
+            maxLength: 100
+        - name: type
+          in: query
+          required: false
+          description: Filter by provider subtype
+          schema:
+            type: string
+            enum: [worker, contracting_company]
+        - name: minRating
+          in: query
+          required: false
+          description: Minimum average rating (0 to 5)
+          schema:
+            type: number
+            minimum: 0
+            maximum: 5
+        - name: maxHourlyRate
+          in: query
+          required: false
+          description: Maximum worker hourly rate
+          schema:
+            type: number
+            exclusiveMinimum: 0
+        - name: doc_status
+          in: query
+          required: false
+          description: Filter by verification document status (honoured for admins only)
+          schema:
+            $ref: '#/components/schemas/ProviderDocStatus'
+        - name: sort
+          in: query
+          required: false
+          description: Sort order
+          schema:
+            type: string
+            enum: [rating, hourly_rate, newest]
+      responses:
+        '200':
+          description: Paginated provider search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/providers/me:
+    patch:
+      tags: [Providers]
+      summary: Update the authenticated provider's profile
+      description: Updates provider description, replaces the trades list atomically, and updates subtype fields matching the provider's type (worker or contracting_company).
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProviderRequest'
+            example:
+              description: Senior electrician with 12 years of experience
+              trades: [ELECTRICAL, SMART_HOME]
+              hourly_rate: 200
+      responses:
+        '200':
+          description: Provider profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSingleResponse'
+        '400':
+          description: Validation failed, empty payload, or subtype field mismatch
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/providers/me/docs:
+    post:
+      tags: [Providers]
+      summary: Upload provider verification documents
+      description: Uploads up to 5 verification documents (JPEG, PNG, WebP, or PDF; max 10 MB each) to the private storage bucket. If the provider's doc_status was REJECTED, it is automatically reset to PENDING.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [docs]
+              properties:
+                docs:
+                  type: array
+                  minItems: 1
+                  maxItems: 5
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '201':
+          description: Verification documents uploaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderDocsResponse'
+        '400':
+          description: Missing files, unsupported file type, or upload limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/providers/me/docs/{docId}:
+    delete:
+      tags: [Providers]
+      summary: Delete one of the authenticated provider's verification documents
+      description: Deletes a verification document owned by the provider. Blocked with 409 once the provider's doc_status is APPROVED.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: docId
+          in: path
+          required: true
+          description: Verification document UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Document deleted
+        '400':
+          description: Invalid docId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/providers/{providerId}:
+    get:
+      tags: [Providers]
+      summary: View a provider profile
+      description: Returns a provider's profile and viewer permissions. Supports `me` as providerId. Unverified or inactive providers are hidden (404) from non-admin, non-self viewers. Contact info is returned only to self or admin (and clients with a contract once Phase 4 adds contracts).
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          description: Provider UUID or `me`
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Provider profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderProfileViewResponse'
+        '400':
+          description: Invalid providerId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/providers/{providerId}/docs:
+    get:
+      tags: [Providers]
+      summary: List verification documents for a provider (Admin)
+      description: Returns document metadata and download endpoints for a provider's verification documents. Only admins can view verification documents.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          description: Provider UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Verification documents retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderDocsResponse'
+        '400':
+          description: Invalid providerId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/providers/{providerId}/docs/{docId}/file:
+    get:
+      tags: [Providers]
+      summary: Download or preview a specific verification document (Admin)
+      description: Issues a 302 redirect to a short-lived presigned Neon Object Storage URL valid for STORAGE_SIGNED_URL_TTL_SECONDS seconds. Only admins can access verification documents.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          description: Provider UUID
+          schema:
+            type: string
+            format: uuid
+        - name: docId
+          in: path
+          required: true
+          description: Verification document UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '302':
+          description: Redirect to a short-lived presigned private storage URL
+          headers:
+            Location:
+              description: Presigned Neon Object Storage URL valid for STORAGE_SIGNED_URL_TTL_SECONDS seconds
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: Invalid providerId or docId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/providers/{providerId}/doc-status:
+    patch:
+      tags: [Providers]
+      summary: Approve or reject a provider's verification documents (Admin)
+      description: Transitions a provider's doc_status (PENDING -> APPROVED/REJECTED, APPROVED -> REJECTED, REJECTED -> APPROVED), records verified_by_admin_id and verified_at on approval, and creates a DOC_STATUS notification.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          description: Provider UUID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocStatusRequest'
+            example:
+              status: APPROVED
+      responses:
+        '200':
+          description: Provider document status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSingleResponse'
+        '400':
+          description: Invalid providerId or status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  schemas:
+    ProviderCard:
+      type: object
+      required: [u_id, fname, lname, city, status, description, doc_status, provider_type, trades]
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        fname:
+          type: string
+          example: Mona
+        lname:
+          type: string
+          example: Hassan
+        city:
+          type: string
+          example: Giza
+        area:
+          type: string
+          nullable: true
+        street:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        preferred_lang:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        description:
+          type: string
+        doc_status:
+          $ref: '#/components/schemas/ProviderDocStatus'
+        avg_rating:
+          type: string
+          nullable: true
+          example: '4.75'
+        verified_by_admin_id:
+          type: string
+          format: uuid
+          nullable: true
+        verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        provider_type:
+          type: string
+          enum: [worker, contracting_company]
+        trades:
+          type: array
+          items:
+            $ref: '#/components/schemas/TradeType'
+        hourly_rate:
+          type: string
+          description: Present when provider_type=worker
+          example: '150'
+        availability:
+          type: string
+          nullable: true
+        experience:
+          type: string
+          nullable: true
+        name:
+          type: string
+          description: Present when provider_type=contracting_company
+        rep_title:
+          type: string
+          nullable: true
+        found_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ProviderProfileDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProviderCard'
+        - type: object
+          properties:
+            email:
+              type: string
+              format: email
+              description: Included only when viewer is allowed to see contact info
+            phone_num:
+              type: string
+              description: Included only when viewer is allowed to see contact info
+
+    ProviderPermissions:
+      type: object
+      required: [canEdit, canVerify, canViewDocs]
+      properties:
+        canEdit:
+          type: boolean
+        canVerify:
+          type: boolean
+        canViewDocs:
+          type: boolean
+
+    ProviderProfileView:
+      type: object
+      required: [provider, permissions]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderProfileDetail'
+        permissions:
+          $ref: '#/components/schemas/ProviderPermissions'
+
+    UpdateProviderRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        trades:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/TradeType'
+        hourly_rate:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 99999999.99
+          description: Workers only
+        availability:
+          type: string
+          maxLength: 200
+          description: Workers only
+        experience:
+          type: string
+          maxLength: 2000
+          description: Workers only
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          description: Contracting companies only
+        rep_title:
+          type: string
+          maxLength: 100
+          description: Contracting companies only
+        found_at:
+          type: string
+          format: date
+          description: Contracting companies only (cannot be in the future)
+
+    ProviderDoc:
+      type: object
+      required: [id, uploaded_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        uploaded_at:
+          type: string
+          format: date-time
+          nullable: true
+        downloadUrl:
+          type: string
+          description: Included in admin GET /providers/{providerId}/docs responses
+          example: /api/v1/providers/11111111-1111-4111-8111-111111111111/docs/22222222-2222-4222-8222-222222222222/file
+
+    DocStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ProviderDocStatus'
+
+    ProviderListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProviderCard'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    ProviderSingleResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [provider]
+          properties:
+            provider:
+              $ref: '#/components/schemas/ProviderProfileDetail'
+
+    ProviderProfileViewResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: '#/components/schemas/ProviderProfileView'
+
+    ProviderDocsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [docs]
+          properties:
+            docs:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProviderDoc'

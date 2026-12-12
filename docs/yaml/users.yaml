@@ -1,0 +1,279 @@
+tags:
+  - name: Users
+    description: User profile settings and admin user management
+
+paths:
+  /api/v1/users/me:
+    patch:
+      tags: [Users]
+      summary: Update the authenticated user's profile fields
+      description: Updates one or more profile fields for the current user. Rejects unknown/protected fields such as password, status, or role. Returns the same shape as GET /api/v1/auth/me.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+            example:
+              fname: Ahmed
+              city: Giza
+              preferred_lang: ar
+      responses:
+        '200':
+          description: User profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '400':
+          description: Validation failed or empty update payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: List users (Admin)
+      description: Paginated list of users for the admin Users tab with optional role, status, and search filters.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: role
+          in: query
+          required: false
+          description: Filter by application role
+          schema:
+            type: string
+            enum: [client, provider, admin]
+        - name: status
+          in: query
+          required: false
+          description: Filter by account status
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive search across first name, last name, email, and phone number
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        '200':
+          description: Paginated list of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/users/{userId}:
+    get:
+      tags: [Users]
+      summary: Get user details by ID (Admin)
+      description: Returns a user's sanitized profile and role summary.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: User UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailResponse'
+        '400':
+          description: Invalid userId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/users/{userId}/status:
+    patch:
+      tags: [Users]
+      summary: Change a user's account status (Admin)
+      description: Transitions a user account between ACTIVE, SUSPENDED, and BANNED. Moderators cannot change admin accounts, nobody can change their own status, and the last active super admin cannot be deactivated. Suspending or banning revokes all refresh tokens and notifies the user.
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Target user UUID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserStatusRequest'
+            example:
+              status: SUSPENDED
+      responses:
+        '200':
+          description: User status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetailResponse'
+        '400':
+          description: Invalid userId or status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  schemas:
+    UpdateMeRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fname:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Ahmed
+        lname:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Ali
+        email:
+          type: string
+          format: email
+          example: ahmed@example.com
+        phone_num:
+          type: string
+          pattern: '^\+?[0-9]{8,15}$'
+          example: '01012345678'
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Cairo
+        area:
+          type: string
+          maxLength: 100
+          example: Maadi
+        street:
+          type: string
+          maxLength: 200
+          example: Road 9
+        preferred_lang:
+          type: string
+          maxLength: 10
+          example: en
+
+    UserStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/UserStatus'
+
+    UserSummary:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          required: [role]
+          properties:
+            role:
+              type: string
+              enum: [client, provider, admin]
+              nullable: true
+              example: client
+            admin_role:
+              type: string
+              enum: [SUPER_ADMIN, MODERATOR]
+              description: Present when role=admin
+            provider:
+              type: object
+              description: Present when role=provider
+              properties:
+                doc_status:
+                  $ref: '#/components/schemas/ProviderDocStatus'
+                avg_rating:
+                  type: string
+                  nullable: true
+                  example: '4.50'
+
+    UserDetail:
+      allOf:
+        - $ref: '#/components/schemas/UserSummary'
+
+    UserListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/UserSummary'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    UserDetailResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [user]
+          properties:
+            user:
+              $ref: '#/components/schemas/UserDetail'
