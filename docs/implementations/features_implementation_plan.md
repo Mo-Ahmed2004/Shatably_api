@@ -2,7 +2,7 @@
 
 This guide explains how to build every Shatably feature (client, provider, moderator and super admin) on top of the existing **Route → Validator → Controller → Service → Repository** architecture. The goal is **no duplicated logic**: when a client and a provider open the same screen, they call the **same endpoint**, and the backend decides what each one may see and do.
 
-> Read [backend_architecture_documentation.md](backend_architecture_documentation.md) and [auth_guide.md](auth_guide.md) first. This plan assumes the auth slice (`src/*/auth.js`) is the template every new module copies.
+> Read [backend_architecture_documentation.md](../coding-standards/backend_architecture_documentation.md), [auth_guide.md](../technologies/auth_guide.md) and the mandatory [ImplementationRules.md](ImplementationRules.md) first. This plan assumes the auth slice (`src/*/auth.js`) is the template every new module copies.
 
 ---
 
@@ -664,14 +664,14 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 
 | Method & Path | Who | Rules / Side effects |
 |---|---|---|
-| `GET /users/me` | any | Common user fields + role block: `provider` (type, trades, subtype, doc_status, avg_rating) or `adminRole`. |
+| `GET /auth/me` *(existing, reused)* | any | Common user fields + role block: `provider` (type, trades, subtype, doc_status, avg_rating) or `admin_role`. Phase 1 only adds `avg_rating` and `created_at` to its select; there is **no** `GET /users/me` (it would duplicate this endpoint). |
 | `PATCH /users/me` | any | `fname, lname, email, phone_num, city, area, street, preferred_lang`. Uniqueness check reused from auth (`assertUserIsNew`, which should be moved to a shared place or exported). |
-| `PATCH /users/me/password` | any | `{ old_password, new_password, confirm_password }` (zod `.refine` for match). Verify old password, hash new one, revoke all refresh tokens, then issue a fresh session for this device (export `issueSession` from the auth service and reuse it). |
+| `POST /auth/change-password` *(existing, reused)* | any | Already verifies the old password, revokes all refresh tokens and clears the cookies. There is **no** `PATCH /users/me/password` (it would duplicate this endpoint). |
 | `GET /users` | admin | Users tab: filters `role, status, q`; paginated. |
 | `GET /users/:userId` | admin | Full user + role block. |
 | `PATCH /users/:userId/status` | admin | `statusBody(UserStatus)`. Moderators can't change admins, and nobody can change their own status. On SUSPENDED/BANNED: revoke tokens and notify. |
 
-> The settings screen's **Reset** button is frontend-only (restores the form to the last `GET /users/me`). **Save** → `PATCH /users/me`. **Update** → `PATCH /users/me/password`.
+> The settings screen's **Reset** button is frontend-only (restores the form to the last `GET /auth/me`). **Save** → `PATCH /users/me`. **Update** → `POST /auth/change-password`.
 > Provider settings show extra fields (company name, rep title…). Those are saved by `PATCH /providers/me` (below), so the user fields have **one** endpoint for all roles.
 
 ### 7.2 Providers: `/providers` (search, public profile, provider-only profile, docs, portfolio)
@@ -687,9 +687,9 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `PATCH /providers/:providerId/doc-status` | admin | `statusBody(ProviderDocStatus)`. Set `verified_by_admin_id`, `verified_at`, notify provider (`DOC_STATUS`, include `reason`). |
 | `GET /providers/:providerId/portfolio` | any | Portfolio items with images (through `ContractPortfolio → Contract → Application.provider_id`). |
 | `POST /providers/me/portfolio` | provider | `{ contract_id, title, description }` + images. Contract must be the provider's and `COMPLETED`, one per contract (unique). |
-| `PATCH /portfolio/:pid`, `DELETE /portfolio/:pid` | provider | Owner only (put these routes in the providers router). |
+| `PATCH /providers/me/portfolio/:pid`, `DELETE /providers/me/portfolio/:pid` | provider | Owner only. |
 
-**Profile management (incl. portfolio)** = `GET/PATCH /users/me` + `PATCH /providers/me` + portfolio endpoints.
+**Profile management (incl. portfolio)** = `GET /auth/me` + `PATCH /users/me` + `PATCH /providers/me` + portfolio endpoints.
 **Verified provider**: `doc_status === 'APPROVED'`. Unverified providers can log in, edit their profile and upload docs, but **cannot apply**, cannot appear in search, and cannot accept invitations.
 
 ### 7.3 Posts: `/posts`
@@ -822,10 +822,10 @@ Put the rating recompute in **one** function (`reviewService.recomputeProviderRa
 | Reviews | `GET /reviews`, `PATCH /reviews/:id/status` |
 | Docs | `GET /providers?doc_status=PENDING`, `GET /providers/:id/docs`, `PATCH /providers/:id/doc-status` |
 | Users | `GET /users`, `GET /users/:id`, `PATCH /users/:id/status` |
-| 👤 (profile) | `GET/PATCH /users/me`, `PATCH /users/me/password` |
+| 👤 (profile) | `GET /auth/me`, `PATCH /users/me`, `POST /auth/change-password` |
 | Stats (super admin only) | `GET /admin/stats`, `GET /admin/reports/:type` |
 
-The frontend hides the Stats tab when `GET /users/me` returns `adminRole !== 'SUPER_ADMIN'`, and the backend enforces it with `requireAdminRole(SUPER_ADMIN)`.
+The frontend hides the Stats tab when `GET /auth/me` returns `admin_role !== 'SUPER_ADMIN'`, and the backend enforces it with `requireAdminRole(SUPER_ADMIN)`.
 
 ---
 
@@ -891,7 +891,7 @@ Each application in the owner's list carries its own permissions from `applicati
 
 ### 8.4 Settings
 
-One screen per role, same endpoints: `GET/PATCH /users/me`, `PATCH /users/me/password`. Providers additionally see the provider block from `GET /users/me` and save it with `PATCH /providers/me`.
+One screen per role, same endpoints: `GET /auth/me`, `PATCH /users/me`, `POST /auth/change-password`. Providers additionally see the provider block from `GET /auth/me` and save it with `PATCH /providers/me`.
 
 ### 8.5 Chat
 
@@ -1043,7 +1043,7 @@ From the wireframes:
 | Header: 🔔 bell | all | `GET /notifications/unread-count`, `GET /notifications`, `PATCH /notifications/:id/read` |
 | Header: 🏳 chat icon → Chats list | client, provider | `GET /chats`, `GET /chats/:id/messages`, `POST /chats/:id/messages`, `PATCH /chats/:id/read` |
 | Header: contracts icon → Contract1 / Contract2 with Ms1 ✓Done | provider (client via its own link) | `GET /contracts`, `GET /contracts/:id`, `PATCH /contracts/:id/milestones/:mid/status` |
-| Header: 👤 → Settings / Logout | all | `GET/PATCH /users/me`, `PATCH /users/me/password`, (`PATCH /providers/me`), `POST /auth/logout` |
+| Header: 👤 → Settings / Logout | all | `GET /auth/me`, `PATCH /users/me`, `POST /auth/change-password`, (`PATCH /providers/me`), `POST /auth/logout` |
 | Client home "My posts" | client | `GET /posts` (scoped to own) |
 | Post details + Applications (Accept / Decline) | client | `GET /posts/:id`, `PATCH /applications/:id/status` |
 | `+ invite` → Providers (Filter / Sort, + per row) | client | `GET /providers?forPost=:id&...`, `POST /posts/:id/invitations` |
@@ -1058,19 +1058,19 @@ From the wireframes:
 
 ## 13. Implementation Order
 
-Each phase is usable on its own, and later phases only add to earlier ones.
+Each phase is usable on its own, and later phases only add to earlier ones. Each phase has a detailed, step-by-step plan in [`phases/`](phases/) that follows [ImplementationRules.md](ImplementationRules.md).
 
 | Phase | Work | Depends on |
 |---|---|---|
-| **0. Foundations** | Migration ([§4](#4-required-schema-changes-one-migration)) · seed super admin · `utils/constants.js`, `utils/pagination.js`, `validations/common.js` (move shared fields out of `authValidator.js`) · `repositories/transaction.js` · `policies/transitions.js` · `requireAdminRole`, `resolveMe` · `services/notifications.js` + repo · `uploadMiddleware.js` + `utils/storage.js` | — |
-| **1. Profiles** | Users module (`/users/me`, password, admin user list/status) · Providers module (search, profile, `PATCH /providers/me`, docs + doc-status) | 0 |
-| **2. Posts** | Posts module incl. photos, scoped list, recommended | 1 |
-| **3. Hiring** | Invitations + Applications (apply incl. invitation link, status changes → contract creation) | 2 |
-| **4. Delivery** | Contracts + milestones (status machine, payment row creation, auto-complete) | 3 |
-| **5. Money** | Payments (upload proof, admin verify) | 4 |
-| **6. Trust** | Reviews (+ rating recompute) · Portfolio | 4 |
-| **7. Communication** | Notifications endpoints · Chats | 0 (notifications), 1 (chats) |
-| **8. Admin** | `/admin/admins`, `/admin/stats`, `/admin/reports` | all |
+| [**0. Foundations**](phases/phase-0-foundations.md) | Migration ([§4](#4-required-schema-changes-one-migration)) · seed super admin · `utils/constants.js`, `utils/pagination.js`, `validations/common.js` (move shared fields out of `authValidator.js`) · `repositories/transaction.js` · `policies/transitions.js` · `requireAdminRole`, `resolveMe` · `services/notifications.js` + repo · `uploadMiddleware.js` + `utils/storage.js` | — |
+| [**1. Profiles**](phases/phase-1-profiles.md) | Users module (`PATCH /users/me`, admin user list/status; reuses `GET /auth/me` and `POST /auth/change-password`) · Providers module (search, profile, `PATCH /providers/me`, docs + doc-status) | 0 |
+| [**2. Posts**](phases/phase-2-posts.md) | Posts module incl. photos, scoped list, recommended | 1 |
+| [**3. Hiring**](phases/phase-3-hiring.md) | Invitations + Applications (apply also accepts a pending invitation, status changes → contract creation) | 2 |
+| [**4. Delivery**](phases/phase-4-delivery.md) | Contracts + milestones (status machine, payment row creation, auto-complete) | 3 |
+| [**5. Money**](phases/phase-5-money.md) | Payments (upload proof, admin verify) | 4 |
+| [**6. Trust**](phases/phase-6-trust.md) | Reviews (+ rating recompute) · Portfolio | 4 |
+| [**7. Communication**](phases/phase-7-communication.md) | Notifications endpoints · Chats | 0 (notifications), 1 (chats) |
+| [**8. Admin**](phases/phase-8-admin.md) | `/admin/admins`, `/admin/stats`, `/admin/reports` | all |
 
 Phase 7 can run in parallel with phases 2–6 if the team splits work.
 

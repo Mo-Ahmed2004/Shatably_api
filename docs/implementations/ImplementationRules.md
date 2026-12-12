@@ -210,6 +210,7 @@ router.post(
 - `Private (Provider)`
 - `Private (Client, Admin)`
 - `Private (Provider, Admin)`
+- `Private (Client, Provider)` (chats: no admin role may access them)
 - `Private (Admin - Moderator, Super Admin)`
 - `Private (Admin - Super Admin)`
 
