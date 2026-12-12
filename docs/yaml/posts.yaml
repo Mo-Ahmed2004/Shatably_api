@@ -176,6 +176,7 @@ paths:
       summary: Post details (shared screen)
       description: |
         Same endpoint for every role, with `permissions` computed for the viewer.
+        Owner and admins also receive `applications[]` and `invitations[]`; providers receive `myApplication` / `myInvitation`.
         Owner and admins see every status. Providers see OPEN posts, or posts they applied to or were invited to.
         Other clients get 404.
       security:
@@ -526,12 +527,35 @@ components:
 
     PostDetails:
       type: object
+      description: |
+        Owner and admins also get `applications` and `invitations` (each with its own permissions, which drive the Accept / Decline buttons).
+        Providers get `myApplication` and `myInvitation` instead (null when absent).
       required: [post, permissions]
       properties:
         post:
           $ref: '#/components/schemas/Post'
         permissions:
           $ref: '#/components/schemas/PostPermissions'
+        applications:
+          type: array
+          description: Owner / admin only
+          items:
+            $ref: '#/components/schemas/ApplicationWithPermissions'
+        invitations:
+          type: array
+          description: Owner / admin only
+          items:
+            $ref: '#/components/schemas/InvitationWithPermissions'
+        myApplication:
+          description: Provider only
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ApplicationWithPermissions'
+        myInvitation:
+          description: Provider only
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/InvitationWithPermissions'
 
     CreatePostRequest:
       type: object

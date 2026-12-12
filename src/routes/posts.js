@@ -21,6 +21,10 @@ import {
   addPhotos,
   deletePhoto,
 } from '../controllers/posts.js';
+import { createApplicationSchema } from '../validations/applicationValidator.js';
+import { createInvitationSchema } from '../validations/invitationValidator.js';
+import { apply } from '../controllers/applications.js';
+import { invite } from '../controllers/invitations.js';
 
 const router = Router();
 
@@ -111,6 +115,31 @@ router.delete(
   allowedTo(ROLES.CLIENT),
   validate({ params: postPhotoParams }),
   deletePhoto
+);
+
+// Nested hiring creation (handled by the applications / invitations modules)
+/**
+ * @desc   Apply to an OPEN post with a bid and milestones (also accepts a pending invitation)
+ * @route  POST /api/v1/posts/:postId/applications
+ * @access Private (Provider)
+ */
+router.post(
+  '/:postId/applications',
+  allowedTo(ROLES.PROVIDER),
+  validate({ params: postIdParams, body: createApplicationSchema }),
+  apply
+);
+
+/**
+ * @desc   Invite a verified provider to an own OPEN post
+ * @route  POST /api/v1/posts/:postId/invitations
+ * @access Private (Client)
+ */
+router.post(
+  '/:postId/invitations',
+  allowedTo(ROLES.CLIENT),
+  validate({ params: postIdParams, body: createInvitationSchema }),
+  invite
 );
 
 export default router;

@@ -101,4 +101,11 @@ describe('providerValidator', () => {
       assert.equal(docStatusSchema.safeParse({ status: 'INVALID' }).success, false);
     });
   });
+  it('accepts an optional forPost UUID on searchProvidersQuery (invite screen)', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    assert.equal(searchProvidersQuery.safeParse({ forPost: id }).data.forPost, id);
+    const bad = searchProvidersQuery.safeParse({ forPost: 'post-1' });
+    assert.equal(bad.success, false);
+    assert.equal(bad.error.issues[0].message, 'forPost must be a valid id');
+  });
 });

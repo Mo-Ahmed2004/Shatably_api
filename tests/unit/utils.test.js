@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { toPage, pageMeta } from '../../src/utils/pagination.js';
 import { pick } from '../../src/utils/object.js';
+import { milestonesSumToBid, milestonesDueAfterStart } from '../../src/utils/milestones.js';
 
 describe('shared utils', () => {
   describe('pagination', () => {
@@ -30,6 +31,19 @@ describe('shared utils', () => {
       const obj = { a: 1 };
       const picked = pick(obj, ['a']);
       assert.notEqual(picked, obj);
+    });
+  });
+  describe('milestones', () => {
+    it('milestonesSumToBid accepts numbers and Decimal-like strings within half a cent', () => {
+      assert.equal(milestonesSumToBid([{ amount: 1000 }, { amount: '500.00' }], 1500), true);
+      assert.equal(milestonesSumToBid([{ amount: 0.1 }, { amount: 0.2 }], '0.30'), true);
+      assert.equal(milestonesSumToBid([{ amount: 1000 }], 1000.01), false);
+    });
+
+    it('milestonesDueAfterStart allows the same day and rejects earlier dates', () => {
+      const start = new Date('2027-01-10');
+      assert.equal(milestonesDueAfterStart([{ due_date: '2027-01-10' }, { due_date: new Date('2027-02-01') }], start), true);
+      assert.equal(milestonesDueAfterStart([{ due_date: '2027-01-09' }], start), false);
     });
   });
 });

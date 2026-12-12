@@ -1,6 +1,12 @@
 import { describe, it, before, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { JobPostStatus, NotificationType, trade_types } from '@prisma/client';
+import {
+  ApplicationStatus,
+  InvitationStatus,
+  JobPostStatus,
+  NotificationType,
+  trade_types,
+} from '@prisma/client';
 import { ROLES, STORAGE, UPLOADS } from '../../src/utils/constants.js';
 
 process.env.NODE_ENV = 'test';
@@ -23,6 +29,7 @@ const mockPostRepo = {
 
 const mockApplicationRepo = {
   findByPostAndProvider: mock.fn(),
+  listForPost: mock.fn(async () => []),
   listPostIdsForProvider: mock.fn(),
   countAcceptedForPost: mock.fn(),
   listPendingForPost: mock.fn(),
@@ -31,6 +38,7 @@ const mockApplicationRepo = {
 
 const mockInvitationRepo = {
   findByPostAndProvider: mock.fn(),
+  listForPost: mock.fn(async () => []),
   listPendingForPost: mock.fn(),
   deletePendingForPost: mock.fn(),
 };
@@ -219,13 +227,74 @@ describe('postsService', () => {
       assert.equal('photo_url' in res.post.photos[0], false);
     });
 
-    it('turns canEdit off for the owner once an application is accepted', async () => {
+    it('owner payload: applications with per-item permissions + invitations; canEdit off once one is accepted', async () => {
+      const providerSummary = {
+        u_id: 'prov-1',
+        avg_rating: null,
+        user: { fname: 'Mona', lname: 'Hassan', city: 'Giza' },
+        worker: { provider_id: 'prov-1' },
+        contractingCompany: null,
+      };
+      const jobPost = { post_id: 'post-1', title: 'Fix kitchen', status: JobPostStatus.OPEN, posted_by: 'client-1' };
       mockPostRepo.findById.mock.mockImplementationOnce(async () => makePost());
-      mockApplicationRepo.countAcceptedForPost.mock.mockImplementationOnce(async () => 1);
+      mockApplicationRepo.listForPost.mock.mockImplementationOnce(async () => [
+        { app_id: 'a1', provider_id: 'prov-1', noti_id: 'n1', status: ApplicationStatus.ACCEPTED, jobPost, provider: providerSummary, milestones: [] },
+        { app_id: 'a2', provider_id: 'prov-2', noti_id: null, status: ApplicationStatus.PENDING, jobPost, provider: providerSummary, milestones: [] },
+      ]);
+      mockInvitationRepo.listForPost.mock.mockImplementationOnce(async () => [
+        { inv_id: 'i1', provider_id: 'prov-3', status: InvitationStatus.PENDING, jobPost: { ...jobPost, client: null }, provider: providerSummary },
+      ]);
 
       const res = await postService.getPost(owner, 'post-1');
+
       assert.equal(res.permissions.canEdit, false);
       assert.equal(res.permissions.canInvite, true);
+      assert.equal(mockApplicationRepo.countAcceptedForPost.mock.callCount(), 0);
+
+      assert.equal(res.applications.length, 2);
+      assert.deepEqual(res.applications[0].permissions, {
+        canAccept: false,
+        canDecline: false,
+        canWithdraw: false,
+        canEdit: false,
+      });
+      assert.deepEqual(res.applications[1].permissions, {
+        canAccept: true,
+        canDecline: true,
+        canWithdraw: false,
+        canEdit: false,
+      });
+      assert.equal('noti_id' in res.applications[0], false);
+      assert.equal(res.applications[0].provider.provider_type, 'worker');
+      assert.equal(res.applications[0].provider.fname, 'Mona');
+
+      assert.equal(res.invitations.length, 1);
+      assert.equal(res.invitations[0].permissions.canCancel, true);
+      assert.equal('myApplication' in res, false);
+    });
+
+    it('provider payload: myApplication / myInvitation, never the hiring lists', async () => {
+      const jobPost = { post_id: 'post-1', title: 'Fix kitchen', status: JobPostStatus.OPEN, posted_by: 'client-1' };
+      mockPostRepo.findById.mock.mockImplementationOnce(async () => makePost());
+      mockApplicationRepo.findByPostAndProvider.mock.mockImplementationOnce(async () => ({
+        app_id: 'a1',
+        provider_id: 'prov-1',
+        status: ApplicationStatus.PENDING,
+        jobPost,
+        milestones: [],
+      }));
+      mockInvitationRepo.findByPostAndProvider.mock.mockImplementationOnce(async () => null);
+      mockProviderRepo.isVerified.mock.mockImplementationOnce(async () => true);
+
+      const res = await postService.getPost(provider, 'post-1');
+
+      assert.equal(res.myApplication.app_id, 'a1');
+      assert.equal(res.myApplication.permissions.canWithdraw, true);
+      assert.equal(res.myInvitation, null);
+      assert.equal(res.permissions.canApply, false); // already applied
+      assert.equal(res.permissions.canWithdraw, true);
+      assert.equal('applications' in res, false);
+      assert.equal(mockApplicationRepo.listForPost.mock.callCount(), 0);
     });
   });
 

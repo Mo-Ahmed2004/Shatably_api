@@ -7,7 +7,7 @@ paths:
     get:
       tags: [Providers]
       summary: Search and list providers
-      description: Non-admins only see ACTIVE providers with doc_status=APPROVED (any doc_status query parameter is ignored). Admins see all providers and may filter by doc_status. Contact details (email, phone_num) are never returned in search results.
+      description: Non-admins only see ACTIVE providers with doc_status=APPROVED (any doc_status query parameter is ignored). Admins see all providers and may filter by doc_status. Contact details (email, phone_num) are never returned in search results. With `forPost`, the owning client also gets invite flags per item.
       security:
         - cookieAuth: []
       parameters:
@@ -68,6 +68,13 @@ paths:
           schema:
             type: string
             enum: [rating, hourly_rate, newest]
+        - name: forPost
+          in: query
+          required: false
+          description: Invite screen. When the viewer is the client who owns this post, each item also gets `alreadyInvited`, `alreadyApplied` and `permissions.canInvite`. Ignored (no flags, no error) for every other viewer or an unknown post.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Paginated provider search results
@@ -425,6 +432,14 @@ components:
           type: string
           format: date-time
           nullable: true
+        alreadyInvited:
+          type: boolean
+          description: Only with `?forPost=` for the owning client
+        alreadyApplied:
+          type: boolean
+          description: Only with `?forPost=` for the owning client
+        permissions:
+          $ref: '#/components/schemas/ProviderPermissions'
 
     ProviderProfileDetail:
       allOf:
@@ -441,7 +456,7 @@ components:
 
     ProviderPermissions:
       type: object
-      required: [canEdit, canVerify, canViewDocs]
+      required: [canEdit, canVerify, canViewDocs, canInvite]
       properties:
         canEdit:
           type: boolean
@@ -449,6 +464,9 @@ components:
           type: boolean
         canViewDocs:
           type: boolean
+        canInvite:
+          type: boolean
+          description: Owning client on `?forPost=` with an OPEN post, visible provider, not yet invited or applied. Always false on the profile screen.
 
     ProviderProfileView:
       type: object

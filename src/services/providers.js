@@ -1,5 +1,8 @@
 import { NotificationType, ProviderDocStatus } from '@prisma/client';
 import * as providerRepo from '../repositories/providers.js';
+import * as postRepo from '../repositories/posts.js';
+import * as applicationRepo from '../repositories/applications.js';
+import * as invitationRepo from '../repositories/invitations.js';
 import { runInTransaction } from '../repositories/transaction.js';
 import { formatProviderProfile } from './accounts.js';
 import { notify } from './notifications.js';
@@ -10,6 +13,7 @@ import {
   providerPermissions,
   providerScopeFor,
 } from '../policies/providers.js';
+import { relationToPost } from '../policies/posts.js';
 import { assertTransition } from '../policies/transitions.js';
 import { ACTORS, STORAGE } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
@@ -38,15 +42,52 @@ const formatProvider = (record, { includeContact = false } = {}) => {
   };
 };
 
+// `?forPost=` (the invite screen): only the owning client gets the per-provider flags.
+// Anyone else, or an unknown post, gets the plain search (no flags, no error).
+const loadInviteContext = async (viewer, postId) => {
+  if (!postId) return null;
+
+  const post = await postRepo.findById(postId);
+  if (!post || relationToPost(viewer, post) !== ACTORS.OWNER) return null;
+
+  const [invited, applied] = await Promise.all([
+    invitationRepo.listProviderIdsForPost(postId),
+    applicationRepo.listProviderIdsForPost(postId),
+  ]);
+  return {
+    postStatus: post.status,
+    invitedIds: new Set(invited.map(({ provider_id }) => provider_id)),
+    appliedIds: new Set(applied.map(({ provider_id }) => provider_id)),
+  };
+};
+
 // Queries
 export const searchProviders = async (viewer, query) => {
-  const { items, total } = await providerRepo.search({
-    ...query,
-    ...providerScopeFor(viewer),
-  });
+  const { forPost, ...filters } = query;
+  const [{ items, total }, inviteCtx] = await Promise.all([
+    providerRepo.search({ ...filters, ...providerScopeFor(viewer) }),
+    loadInviteContext(viewer, forPost),
+  ]);
 
   return {
-    items: items.map((item) => formatProvider(item, { includeContact: false })),
+    items: items.map((item) => {
+      const card = formatProvider(item, { includeContact: false });
+      if (!inviteCtx) return card;
+
+      const alreadyInvited = inviteCtx.invitedIds.has(item.u_id);
+      const alreadyApplied = inviteCtx.appliedIds.has(item.u_id);
+      return {
+        ...card,
+        alreadyInvited,
+        alreadyApplied,
+        permissions: providerPermissions(viewer, item, {
+          forPostOwned: true,
+          postStatus: inviteCtx.postStatus,
+          alreadyInvited,
+          alreadyApplied,
+        }),
+      };
+    }),
     meta: pageMeta(query, total),
   };
 };

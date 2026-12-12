@@ -1,10 +1,12 @@
-import { JobPostStatus, NotificationType } from '@prisma/client';
+import { ApplicationStatus, JobPostStatus, NotificationType } from '@prisma/client';
 import * as postRepo from '../repositories/posts.js';
 import * as applicationRepo from '../repositories/applications.js';
 import * as invitationRepo from '../repositories/invitations.js';
 import * as providerRepo from '../repositories/providers.js';
 import { runInTransaction } from '../repositories/transaction.js';
 import { notify, notifyMany } from './notifications.js';
+import { presentApplication } from './applications.js';
+import { presentInvitation } from './invitations.js';
 import {
   relationToPost,
   canViewPost,
@@ -120,8 +122,14 @@ export const getPost = async (viewer, postId) => {
       providerRepo.isVerified(viewer.u_id),
     ]);
   }
-  if (rel === ACTORS.OWNER) {
-    ctx.hasAccepted = (await applicationRepo.countAcceptedForPost(postId)) > 0;
+  let applications = [];
+  let invitations = [];
+  if (rel === ACTORS.OWNER || rel === ACTORS.ADMIN) {
+    [applications, invitations] = await Promise.all([
+      applicationRepo.listForPost(postId),
+      invitationRepo.listForPost(postId),
+    ]);
+    ctx.hasAccepted = applications.some((app) => app.status === ApplicationStatus.ACCEPTED);
   }
 
   if (!canViewPost(viewer, post, ctx)) {
@@ -129,7 +137,17 @@ export const getPost = async (viewer, postId) => {
     throw new NotFoundError('Post');
   }
 
-  return { post: formatPost(post), permissions: postPermissions(viewer, post, ctx) };
+  const data = { post: formatPost(post), permissions: postPermissions(viewer, post, ctx) };
+
+  // Same screen for everyone (main plan §8.1): owner/admin get the hiring lists, a provider only their own rows
+  if (rel === ACTORS.OWNER || rel === ACTORS.ADMIN) {
+    data.applications = applications.map((app) => presentApplication(viewer, app));
+    data.invitations = invitations.map((inv) => presentInvitation(viewer, inv));
+  } else {
+    data.myApplication = ctx.myApplication ? presentApplication(viewer, ctx.myApplication) : null;
+    data.myInvitation = ctx.myInvitation ? presentInvitation(viewer, ctx.myInvitation) : null;
+  }
+  return data;
 };
 
 // Mutations
