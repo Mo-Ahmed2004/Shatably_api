@@ -17,7 +17,6 @@
 |---|---|---|
 | `GET /notifications` | any | Mine only, filter `status`, newest first, paginated |
 | `GET /notifications/unread-count` | any | Bell badge |
-| `PATCH /notifications/read-all` | any | Mark all mine as read |
 | `PATCH /notifications/:notificationId/read` | any | Owner only (else 404) |
 
 ### Chats
@@ -71,8 +70,6 @@ export const findUnreadByLink = ({ recipient_id, type, link }, db = prisma) =>
 // Update
 export const markRead = (notification_id, recipient_id, db = prisma) =>
   db.notification.updateMany({ where: { notification_id, recipient_id }, data: { status: 'READ' } });   // count 0 → 404
-export const markAllRead = (recipient_id, db = prisma) =>
-  db.notification.updateMany({ where: { recipient_id, status: 'UNREAD' }, data: { status: 'READ' } });
 export const markReadByLink = ({ recipient_id, type, link }, db = prisma) =>
   db.notification.updateMany({ where: { recipient_id, type, link, status: 'UNREAD' }, data: { status: 'READ' } });
 ```
@@ -126,7 +123,6 @@ export const markReadByLink = ({ recipient_id, type, link }, db = prisma) =>
 | `listMine(viewer, query)` | `{ items, meta }` |
 | `unreadCount(viewer)` | `{ count }` |
 | `markRead(viewer, notificationId)` | `markRead` count 0 → 404 `NotFoundError('Notification')` (someone else's notification is indistinguishable from a missing one) |
-| `markAllRead(viewer)` | Returns `{ updated: count }`. `debug` log. |
 
 ### `services/chats.js` (logger `module: 'chats'`)
 
@@ -168,7 +164,7 @@ export const sendMessageSchema = z.object({ content: requiredText('Message', 400
 
 ## 8. Controllers
 
-- `controllers/notifications.js`: `listMine`, `unreadCount`, `markAllRead`, `markRead`.
+- `controllers/notifications.js`: `listMine`, `unreadCount`, `markRead`.
 - `controllers/chats.js`: `listChats`, `openChat` (`res.status(created ? 201 : 200)`), `listMessages`, `sendMessage` (201), `markChatRead`.
 
 ---
@@ -183,8 +179,7 @@ Static routes come **before** `/:notificationId`.
 |---|---|---|---|
 | 1 | `GET /` | `validate({ query: listNotificationsQuery })` | Private (Authenticated) |
 | 2 | `GET /unread-count` | — | Private (Authenticated) |
-| 3 | `PATCH /read-all` | — | Private (Authenticated) |
-| 4 | `PATCH /:notificationId/read` | `validate({ params: notificationIdParams })` | Private (Authenticated) |
+| 3 | `PATCH /:notificationId/read` | `validate({ params: notificationIdParams })` | Private (Authenticated) |
 
 ### `routes/chats.js` (mount `/api/v1/chats`)
 
@@ -210,11 +205,11 @@ Static routes come **before** `/:notificationId`.
 |---|---|
 | `notificationValidator.test.js` / `chatValidator.test.js` | Exactly one of `provider_id`/`client_id`; content trimmed, 0 and 4001 chars rejected; `limit` default 30. |
 | `chatsPolicy.test.js` | `relationToChat` never returns admin; `chatScopeFor(admin)` throws 403; `canStartChat` matrix: client→verified ✓, client→unverified ✗, provider→client with application ✓, with invitation ✓, without either ✗, client→client ✗, admin ✗. |
-| `notificationsService.test.js` | Someone else's notification → 404; read-all returns the count. |
+| `notificationsService.test.js` | Someone else's notification → 404. |
 | `chatsService.test.js` | Open twice → same chat, second `created: false`. Provider without a relationship → 403. Client → unverified provider → 404. Non-participant reading messages → 404. Send creates **one** `NEW_MESSAGE` while unread, none for the second message; after `markChatRead`, the next message notifies again. `isMine` flags. Closed chat → 409. Content never passed to the logger. |
 | `chatsRoutes.test.js` | **Admin (moderator and super admin) → 403 on all 5 routes.** 401 without a cookie; 400 on a bad UUID. |
-| `notificationsRoutes.test.js` | `/unread-count` and `/read-all` not captured by `/:notificationId`. |
-| `swagger.test.js` | Add the 9 paths. |
+| `notificationsRoutes.test.js` | `/unread-count` not captured by `/:notificationId`. |
+| `swagger.test.js` | Add the 8 paths. |
 
 ### Integration: `communication.integration.test.js`
 
@@ -222,7 +217,7 @@ Static routes come **before** `/:notificationId`.
 2. Provider tries to open a chat with an unrelated client → 403; after applying to that client's post → 201 (needs Phase 3; skip with `t.skip` if the module isn't mounted).
 3. Messages: the client sends 3 → the provider has exactly 1 unread `NEW_MESSAGE`. The provider lists messages (`isMine` false), `PATCH /read` → `read_at` set and the notification READ.
 4. Seeded super admin: `GET /chats` → 403; `GET /chats/:id/messages` → 403.
-5. `GET /notifications/unread-count` matches the DB; `PATCH /read-all` → 0.
+5. `GET /notifications/unread-count` matches the DB; `PATCH /:notificationId/read` decrements the count.
 
 ---
 

@@ -1,5 +1,14 @@
 import { JobPostStatus, ProviderDocStatus, UserStatus } from '@prisma/client';
 import { ROLES } from '../utils/constants.js';
+import { canStartChat } from './chats.js';
+
+const isVerifiedProvider = (provider) => {
+  const userStatus = provider?.user?.status ?? provider?.status;
+  return (
+    provider?.doc_status === ProviderDocStatus.APPROVED &&
+    userStatus === UserStatus.ACTIVE
+  );
+};
 
 // Relationship
 export const relationToProvider = (viewer, provider) => {
@@ -16,11 +25,7 @@ export const canViewProvider = (viewer, provider) => {
   const rel = relationToProvider(viewer, provider);
   if (rel === 'self' || rel === 'admin') return true;
 
-  const userStatus = provider?.user?.status ?? provider?.status;
-  return (
-    provider?.doc_status === ProviderDocStatus.APPROVED &&
-    userStatus === UserStatus.ACTIVE
-  );
+  return isVerifiedProvider(provider);
 };
 
 export const canSeeContact = (viewer, provider, { hasContract = false } = {}) => {
@@ -36,6 +41,7 @@ export const canViewDocs = (viewer) => viewer?.role === ROLES.ADMIN;
 // ctx (optional, from `GET /providers?forPost=`): { forPostOwned, postStatus, alreadyInvited, alreadyApplied }
 export const providerPermissions = (viewer, provider, ctx = {}) => {
   const rel = relationToProvider(viewer, provider);
+  const providerId = provider?.u_id ?? provider?.user?.u_id;
   return {
     canEdit: rel === 'self',
     canVerify: rel === 'admin',
@@ -46,6 +52,11 @@ export const providerPermissions = (viewer, provider, ctx = {}) => {
       canViewProvider(viewer, provider) &&
       !ctx.alreadyInvited &&
       !ctx.alreadyApplied,
+    canChat: canStartChat(
+      viewer,
+      { u_id: providerId, role: ROLES.PROVIDER },
+      { providerVerified: isVerifiedProvider(provider) }
+    ),
   };
 };
 

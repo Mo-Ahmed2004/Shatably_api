@@ -75,19 +75,25 @@ describe('providersPolicy', () => {
       canVerify: false,
       canViewDocs: false,
       canInvite: false,
+      canChat: false,
     });
     assert.deepEqual(providerPermissions(adminViewer, approvedActive), {
       canEdit: false,
       canVerify: true,
       canViewDocs: true,
       canInvite: false,
+      canChat: false,
     });
     assert.deepEqual(providerPermissions(clientViewer, approvedActive), {
       canEdit: false,
       canVerify: false,
       canViewDocs: false,
       canInvite: false,
+      canChat: true,
     });
+    assert.equal(providerPermissions(clientViewer, pendingActive).canChat, false);
+    assert.equal(providerPermissions(clientViewer, approvedSuspended).canChat, false);
+    assert.equal(providerPermissions(otherProviderViewer, approvedActive).canChat, false);
   });
 
   it('returns empty scope for admin and onlyVisible override for non-admins', () => {

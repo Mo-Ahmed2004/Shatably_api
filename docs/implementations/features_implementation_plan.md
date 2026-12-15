@@ -801,7 +801,6 @@ Put the rating recompute in **one** function (`reviewService.recomputeProviderRa
 | `GET /notifications` | any | Mine only (`recipient_id = viewer`), filter `status`, newest first, paginated. |
 | `GET /notifications/unread-count` | any | For the bell badge. |
 | `PATCH /notifications/:notificationId/read` | any | Owner only (else 404). |
-| `PATCH /notifications/read-all` | any | |
 
 ### 7.11 Admin-only: `/admin`
 

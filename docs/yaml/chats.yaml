@@ -1,0 +1,417 @@
+tags:
+  - name: Chats
+    description: |
+      Direct messaging between clients and providers.
+      **Admins (moderators and super admins) have no access to chats at all** and receive `403` on every chat route.
+      Clients can open a chat with any verified (`APPROVED` + `ACTIVE`) provider; providers can open a chat only with clients they have an application or invitation with.
+
+paths:
+  /api/v1/chats:
+    get:
+      tags: [Chats]
+      summary: List my chats (Client, Provider)
+      description: |
+        Lists the authenticated client's or provider's conversations sorted by latest activity, including counterpart summary, last message, and unread count.
+        Admins receive `403`.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: List of user's chats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      tags: [Chats]
+      summary: Open or get a chat (Client, Provider)
+      description: |
+        Idempotently creates or retrieves the conversation between a client and provider (`201` when created, `200` when already existing).
+        - **Client** sends `{ provider_id }` — provider must be `APPROVED` and `ACTIVE` (else `404`).
+        - **Provider** sends `{ client_id }` — provider must have an application or invitation with that client (else `403`).
+        - Admins receive `403`.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenChatRequest'
+            examples:
+              clientOpens:
+                summary: Client opening a chat with a verified provider
+                value:
+                  provider_id: 22222222-2222-4222-8222-222222222222
+              providerOpens:
+                summary: Provider opening a chat with a related client
+                value:
+                  client_id: 11111111-1111-4111-8111-111111111111
+      responses:
+        '200':
+          description: Existing chat retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '201':
+          description: New chat created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '400':
+          description: Validation error or role/field mismatch (client must send provider_id; provider must send client_id)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/chats/{chatId}/messages:
+    get:
+      tags: [Chats]
+      summary: List chat messages with cursor pagination (Participant)
+      description: |
+        Returns messages ordered newest first (`sent_at desc`), with `isMine` computed for the viewer.
+        Pass `nextCursor` as `?before=` to load older messages. Non-participants receive `404`; admins receive `403`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ChatIdPath'
+        - name: before
+          in: query
+          required: false
+          description: ISO-8601 timestamp cursor; returns messages sent strictly before this date
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of messages to return (1–100, default 30)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: Cursor-paginated messages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesPageResponse'
+        '400':
+          description: Invalid chatId UUID or query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    post:
+      tags: [Chats]
+      summary: Send a message in a chat (Participant)
+      description: |
+        Creates a new message in the chat. Sends at most one unread `NEW_MESSAGE` notification per conversation burst (if the recipient already has an unread `NEW_MESSAGE` notification for this chat, no duplicate notification is created).
+        Returns `409` if the counterpart's account has been deleted (closed conversation). Non-participants receive `404`; admins receive `403`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ChatIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+            example:
+              content: Hello, are you available tomorrow morning?
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Invalid chatId UUID or invalid message content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Conversation is closed (counterpart account deleted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/chats/{chatId}/read:
+    patch:
+      tags: [Chats]
+      summary: Mark counterpart's messages as read (Participant)
+      description: |
+        In a single transaction, sets `read_at` on all unread messages sent by the counterpart in this chat and marks any unread `NEW_MESSAGE` notification for this chat as `READ`.
+        Non-participants receive `404`; admins receive `403`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ChatIdPath'
+      responses:
+        '200':
+          description: Counterpart messages marked as read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarkChatReadResponse'
+        '400':
+          description: Invalid chatId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    ChatIdPath:
+      name: chatId
+      in: path
+      required: true
+      description: Chat UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ChatCounterpart:
+      type: object
+      nullable: true
+      required: [u_id, name]
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Ahmed Ali
+
+    ChatLastMessage:
+      type: object
+      nullable: true
+      required: [content, sent_at, isMine]
+      properties:
+        content:
+          type: string
+          example: See you at 10 AM!
+        sent_at:
+          type: string
+          format: date-time
+        isMine:
+          type: boolean
+
+    ChatSummary:
+      type: object
+      required: [chat_id, counterpart, lastMessage, unreadCount, created_at]
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        counterpart:
+          $ref: '#/components/schemas/ChatCounterpart'
+        lastMessage:
+          $ref: '#/components/schemas/ChatLastMessage'
+        unreadCount:
+          type: integer
+          minimum: 0
+          example: 2
+        created_at:
+          type: string
+          format: date-time
+
+    Chat:
+      type: object
+      required: [chat_id, client_id, provider_id, counterpart, created_at]
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+          nullable: true
+        provider_id:
+          type: string
+          format: uuid
+          nullable: true
+        counterpart:
+          $ref: '#/components/schemas/ChatCounterpart'
+        created_at:
+          type: string
+          format: date-time
+
+    Message:
+      type: object
+      required: [chat_id, msg_id, sender_id, content, sent_at, read_at, isMine]
+      properties:
+        chat_id:
+          type: string
+          format: uuid
+        msg_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+          nullable: true
+        content:
+          type: string
+          maxLength: 4000
+          example: Hello, are you available tomorrow morning?
+        sent_at:
+          type: string
+          format: date-time
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+        isMine:
+          type: boolean
+
+    OpenChatRequest:
+      oneOf:
+        - type: object
+          required: [provider_id]
+          additionalProperties: false
+          properties:
+            provider_id:
+              type: string
+              format: uuid
+        - type: object
+          required: [client_id]
+          additionalProperties: false
+          properties:
+            client_id:
+              type: string
+              format: uuid
+
+    SendMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          example: Hello, are you available tomorrow morning?
+
+    MessagesPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        nextCursor:
+          type: string
+          format: date-time
+          nullable: true
+
+    ChatListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChatSummary'
+
+    ChatResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [chat]
+          properties:
+            chat:
+              $ref: '#/components/schemas/Chat'
+
+    MessagesPageResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: '#/components/schemas/MessagesPage'
+
+    MessageResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              $ref: '#/components/schemas/Message'
+
+    MarkChatReadResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [updated]
+          properties:
+            updated:
+              type: integer
+              minimum: 0
+              example: 3

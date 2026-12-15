@@ -456,7 +456,7 @@ components:
 
     ProviderPermissions:
       type: object
-      required: [canEdit, canVerify, canViewDocs, canInvite]
+      required: [canEdit, canVerify, canViewDocs, canInvite, canChat]
       properties:
         canEdit:
           type: boolean
@@ -467,6 +467,9 @@ components:
         canInvite:
           type: boolean
           description: Owning client on `?forPost=` with an OPEN post, visible provider, not yet invited or applied. Always false on the profile screen.
+        canChat:
+          type: boolean
+          description: True when the viewer is a client and the provider is verified (`APPROVED` + `ACTIVE`).
 
     ProviderProfileView:
       type: object
