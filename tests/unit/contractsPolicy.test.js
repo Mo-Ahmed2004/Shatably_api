@@ -132,7 +132,7 @@ describe('contractsPolicy', () => {
   });
 
   describe('contractPermissions', () => {
-    it('reflects admin status override, participant chat, and Phase 4 canReview=false', () => {
+    it('reflects admin status override, participant chat, and no review on active contracts', () => {
       const active = makeContract(ContractStatus.ACTIVE);
       const completed = makeContract(ContractStatus.COMPLETED);
 
@@ -156,6 +156,15 @@ describe('contractsPolicy', () => {
         canChat: false,
         canReview: false,
       });
+    });
+
+    it('sets canReview for the client of a completed contract until it is reviewed', () => {
+      const completed = makeContract(ContractStatus.COMPLETED);
+      const reviewed = { ...completed, review: { r_id: 'review-1' } };
+
+      assert.equal(contractPermissions(client, completed).canReview, true);
+      assert.equal(contractPermissions(provider, completed).canReview, false);
+      assert.equal(contractPermissions(client, reviewed).canReview, false);
     });
   });
 });

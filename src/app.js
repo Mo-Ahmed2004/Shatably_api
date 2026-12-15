@@ -15,6 +15,7 @@ import invitationRouter from './routes/invitations.js';
 import applicationRouter from './routes/applications.js';
 import contractRouter from './routes/contracts.js';
 import paymentRouter from './routes/payments.js';
+import reviewRouter from './routes/reviews.js';
 
 //Initialise Express
 const app = express();
@@ -55,6 +56,7 @@ app.use('/api/v1/invitations', invitationRouter);
 app.use('/api/v1/applications', applicationRouter);
 app.use('/api/v1/contracts', contractRouter);
 app.use('/api/v1/payments', paymentRouter);
+app.use('/api/v1/reviews', reviewRouter);
 
 
 //Catch-All

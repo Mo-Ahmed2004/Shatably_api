@@ -9,14 +9,16 @@ import {
   contractStatusSchema,
   milestoneStatusSchema,
 } from '../validations/contractValidator.js';
+import { createReviewSchema } from '../validations/reviewValidator.js';
 import {
   listContracts,
   getContract,
   changeContractStatus,
   changeMilestoneStatus,
 } from '../controllers/contracts.js';
+import { createReview } from '../controllers/reviews.js';
 
-// Contracts are created automatically when an application is accepted (Phase 3); Phase 6 adds POST /:contractId/review.
+// Contracts are created automatically when an application is accepted (Phase 3).
 const router = Router();
 
 router.use(verifyAuth);
@@ -35,6 +37,19 @@ router.get('/', validate({ query: listContractsQuery }), listContracts);
  * @access Private (Authenticated)
  */
 router.get('/:contractId', validate({ params: contractIdParams }), getContract);
+
+// Nested review creation (handled by the reviews module)
+/**
+ * @desc   Review a COMPLETED contract (one review per contract) and recompute the provider's rating
+ * @route  POST /api/v1/contracts/:contractId/review
+ * @access Private (Client)
+ */
+router.post(
+  '/:contractId/review',
+  allowedTo(ROLES.CLIENT),
+  validate({ params: contractIdParams, body: createReviewSchema }),
+  createReview
+);
 
 // Status transitions
 /**

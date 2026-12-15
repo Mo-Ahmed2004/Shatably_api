@@ -14,6 +14,9 @@ export const ACTORS = Object.freeze({
   CLIENT: 'client',
   PROVIDER: 'provider',
   PARTICIPANT: 'participant',
+  AUTHOR: 'author',
+  SUBJECT: 'subject',
+  PUBLIC: 'public',
   ADMIN: 'admin',
   SYSTEM: 'system',
   NONE: 'none',
@@ -22,6 +25,7 @@ export const ACTORS = Object.freeze({
 // Business numbers
 export const PLATFORM_FEE_PERCENT = Number(process.env.PLATFORM_FEE_PERCENT) || 10;
 export const RECOMMENDED_POSTS_LIMIT = 20;
+export const PORTFOLIO_PREVIEW_LIMIT = 3; // items embedded in GET /providers/:providerId
 
 // Pagination
 export const PAGINATION = Object.freeze({ DEFAULT_LIMIT: 20, MAX_LIMIT: 100 });

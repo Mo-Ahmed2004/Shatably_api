@@ -1,0 +1,325 @@
+tags:
+  - name: Reviews
+    description: |
+      Client reviews of completed contracts and admin moderation.
+      A provider's `avg_rating` is recomputed from `PUBLISHED` reviews every time a review is created, edited, published or unpublished.
+
+paths:
+  /api/v1/contracts/{contractId}/review:
+    post:
+      tags: [Reviews]
+      summary: Review a completed contract (Client)
+      description: |
+        Only the contract's client, once per contract, and only after the contract is `COMPLETED`.
+        Recomputes the provider's `avg_rating` and notifies the provider (`NEW_REVIEW`) in the same transaction.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContractIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewRequest'
+            example:
+              rating: 5
+              comment: Clean work, finished two days early
+      responses:
+        '201':
+          description: Review created and published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '400':
+          description: Invalid contractId, rating or comment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The contract is not completed, or it has already been reviewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/reviews:
+    get:
+      tags: [Reviews]
+      summary: List reviews
+      description: |
+        Newest first. Non-admins only get `PUBLISHED` reviews (any `status` query parameter is ignored). Admins get every review and may filter by `status` (Reviews tab).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: providerId
+          in: query
+          required: false
+          description: Only reviews of this provider. Provider UUID, or `me` for the authenticated provider's own reviews.
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Filter by review status (honoured for admins only)
+          schema:
+            $ref: '#/components/schemas/ReviewStatus'
+      responses:
+        '200':
+          description: Paginated list of reviews
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/reviews/{reviewId}:
+    patch:
+      tags: [Reviews]
+      summary: Edit own review (Client)
+      description: Author only. Changes the rating and/or the comment and recomputes the provider's `avg_rating`. The status does not change.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReviewRequest'
+            example:
+              rating: 4
+      responses:
+        '200':
+          description: Review updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '400':
+          description: Invalid reviewId, invalid fields, or empty body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not a client account, or not the author of the review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/reviews/{reviewId}/status:
+    patch:
+      tags: [Reviews]
+      summary: Publish or unpublish a review (Admin)
+      description: Moves a review between `PUBLISHED` and `UNPUBLISHED` and recomputes the provider's `avg_rating`. An unpublished review stays visible to its author and admins only. Sends no notification.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReviewIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewStatusRequest'
+            example:
+              status: UNPUBLISHED
+              reason: Abusive language
+      responses:
+        '200':
+          description: Review status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '400':
+          description: Invalid reviewId or status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The review already has this status, or it was changed by someone else at the same time
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    ReviewIdPath:
+      name: reviewId
+      in: path
+      required: true
+      description: Review UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ReviewStatus:
+      type: string
+      enum: [PUBLISHED, UNPUBLISHED]
+
+    ReviewPermissions:
+      type: object
+      description: UI hints for the viewer; every action is still enforced by the server
+      required: [canEdit, allowedStatuses]
+      properties:
+        canEdit:
+          type: boolean
+          description: The viewer wrote this review
+        allowedStatuses:
+          type: array
+          description: Statuses the viewer may move the review to (admins only)
+          items:
+            $ref: '#/components/schemas/ReviewStatus'
+
+    Review:
+      type: object
+      required: [r_id, contract_id, provider_id, rating, comment, status, created_at, author, post, permissions]
+      properties:
+        r_id:
+          type: string
+          format: uuid
+        contract_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          format: uuid
+          description: The reviewed provider
+        rating:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 5
+          example: 5
+        comment:
+          type: string
+          nullable: true
+          example: Clean work, finished two days early
+        status:
+          $ref: '#/components/schemas/ReviewStatus'
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        author:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+              description: First name and last initial only
+              example: Ahmed A.
+        post:
+          type: object
+          required: [post_id, title]
+          properties:
+            post_id:
+              type: string
+              format: uuid
+            title:
+              type: string
+              example: Renovate kitchen
+        permissions:
+          $ref: '#/components/schemas/ReviewPermissions'
+
+    CreateReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 2000
+
+    UpdateReviewRequest:
+      type: object
+      minProperties: 1
+      description: Send at least one field
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 2000
+
+    ReviewStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ReviewStatus'
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional. Recorded in the server log only; it is not stored or sent to anyone.
+
+    ReviewResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [review]
+          properties:
+            review:
+              $ref: '#/components/schemas/Review'
+
+    ReviewListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Review'
+            meta:
+              $ref: '#/components/schemas/PageMeta'

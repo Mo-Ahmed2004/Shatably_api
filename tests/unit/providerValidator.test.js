@@ -8,6 +8,10 @@ import {
   searchProvidersQuery,
   updateProviderSchema,
   docStatusSchema,
+  portfolioParams,
+  portfolioImageParams,
+  createPortfolioSchema,
+  updatePortfolioSchema,
 } from '../../src/validations/providerValidator.js';
 
 describe('providerValidator', () => {
@@ -101,6 +105,51 @@ describe('providerValidator', () => {
       assert.equal(docStatusSchema.safeParse({ status: 'INVALID' }).success, false);
     });
   });
+
+  describe('portfolio schemas', () => {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+
+    it('requires contract_id and title, trims text, and keeps description optional', () => {
+      assert.deepEqual(createPortfolioSchema.parse({ contract_id: uuid, title: '  Kitchen ' }), {
+        contract_id: uuid,
+        title: 'Kitchen',
+      });
+
+      const noTitle = createPortfolioSchema.safeParse({ contract_id: uuid, title: '  ' });
+      assert.equal(noTitle.error.issues[0].message, 'Title is required');
+      const badContract = createPortfolioSchema.safeParse({ contract_id: 'x', title: 'Kitchen' });
+      assert.equal(badContract.error.issues[0].message, 'contract_id must be a valid id');
+    });
+
+    it('enforces title <= 150 and description <= 2000 characters', () => {
+      const isValid = (fields) =>
+        createPortfolioSchema.safeParse({ contract_id: uuid, title: 'Kitchen', ...fields }).success;
+      assert.equal(isValid({ title: 'x'.repeat(150), description: 'x'.repeat(2000) }), true);
+      assert.equal(isValid({ title: 'x'.repeat(151) }), false);
+      assert.equal(isValid({ description: 'x'.repeat(2001) }), false);
+    });
+
+    it('updates title and/or description only, and rejects an empty update', () => {
+      assert.deepEqual(updatePortfolioSchema.parse({ description: 'New' }), { description: 'New' });
+      assert.deepEqual(updatePortfolioSchema.parse({ title: 'New', contract_id: uuid }), {
+        title: 'New',
+      });
+
+      for (const body of [{}, { contract_id: uuid }]) {
+        const empty = updatePortfolioSchema.safeParse(body);
+        assert.equal(empty.success, false);
+        assert.equal(empty.error.issues[0].message, 'Provide at least one field to update');
+      }
+    });
+
+    it('validates the item and image ids', () => {
+      assert.equal(portfolioParams.safeParse({ pid: uuid }).success, true);
+      assert.equal(portfolioParams.safeParse({ pid: 'bad' }).success, false);
+      assert.equal(portfolioImageParams.safeParse({ pid: uuid, imageId: uuid }).success, true);
+      assert.equal(portfolioImageParams.safeParse({ pid: uuid, imageId: 'bad' }).success, false);
+    });
+  });
+
   it('accepts an optional forPost UUID on searchProvidersQuery (invite screen)', () => {
     const id = '11111111-1111-4111-8111-111111111111';
     assert.equal(searchProvidersQuery.safeParse({ forPost: id }).data.forPost, id);

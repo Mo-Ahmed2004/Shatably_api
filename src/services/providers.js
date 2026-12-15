@@ -4,9 +4,11 @@ import * as postRepo from '../repositories/posts.js';
 import * as applicationRepo from '../repositories/applications.js';
 import * as invitationRepo from '../repositories/invitations.js';
 import * as contractRepo from '../repositories/contracts.js';
+import * as portfolioRepo from '../repositories/portfolio.js';
 import { runInTransaction } from '../repositories/transaction.js';
 import { formatProviderProfile } from './accounts.js';
 import { notify } from './notifications.js';
+import { formatPortfolioItem } from './portfolio.js';
 import {
   canViewProvider,
   canSeeContact,
@@ -16,7 +18,7 @@ import {
 } from '../policies/providers.js';
 import { relationToPost } from '../policies/posts.js';
 import { assertTransition } from '../policies/transitions.js';
-import { ACTORS, ROLES, STORAGE } from '../utils/constants.js';
+import { ACTORS, PORTFOLIO_PREVIEW_LIMIT, ROLES, STORAGE } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
 import { pick } from '../utils/object.js';
 import { pageMeta } from '../utils/pagination.js';
@@ -99,13 +101,15 @@ export const getProvider = async (viewer, providerId) => {
     throw new NotFoundError('Provider');
   }
 
-  const hasContract =
-    viewer?.role === ROLES.CLIENT
-      ? await contractRepo.existsBetween(viewer.u_id, providerId)
-      : false;
+  const [hasContract, portfolio] = await Promise.all([
+    viewer?.role === ROLES.CLIENT ? contractRepo.existsBetween(viewer.u_id, providerId) : false,
+    portfolioRepo.listForProvider(providerId),
+  ]);
   const includeContact = canSeeContact(viewer, provider, { hasContract });
   return {
     provider: formatProvider(provider, { includeContact }),
+    portfolio: portfolio.slice(0, PORTFOLIO_PREVIEW_LIMIT).map(formatPortfolioItem),
+    portfolioCount: portfolio.length,
     permissions: providerPermissions(viewer, provider),
   };
 };

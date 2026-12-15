@@ -90,6 +90,13 @@ export const list = async ({ clientId, providerId, status, page, limit }) => {
   return { items, total };
 };
 
+// Portfolio: the provider's own contract, with its portfolio item (if any)
+export const findForProvider = (c_id, provider_id, db = prisma) =>
+  db.contract.findFirst({
+    where: { c_id, application: { provider_id } },
+    select: { c_id: true, status: true, contractPortfolio: { select: { pid: true } } },
+  });
+
 export const countActiveOrIncompleteForPost = (post_id, db = prisma) =>
   db.contract.count({
     where: {

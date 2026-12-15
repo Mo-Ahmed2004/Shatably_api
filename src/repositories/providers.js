@@ -156,6 +156,10 @@ export const updateProfile = (u_id, payload, db = prisma) => {
   return applyProfileUpdate(db, u_id, payload);
 };
 
+// Only services/reviews.js (recomputeProviderRating) may call this
+export const updateAvgRating = (u_id, avg_rating, db = prisma) =>
+  db.provider.update({ where: { u_id }, data: { avg_rating }, select: { u_id: true } });
+
 // Verification documents
 export const listDocs = (provider_id, db = prisma) =>
   db.providerVerificationDoc.findMany({

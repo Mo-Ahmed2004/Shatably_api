@@ -2,6 +2,7 @@ import { ContractStatus } from '@prisma/client';
 import { ACTORS, ROLES } from '../utils/constants.js';
 import { allowedNextStatuses } from './transitions.js';
 import { paymentPermissions } from './payments.js';
+import { canReviewContract } from './reviews.js';
 
 // Relationship
 export const relationToContract = (viewer, contract) => {
@@ -41,12 +42,11 @@ export const milestonePermissions = (viewer, contract, milestone) => {
   };
 };
 
-// Phase 6 sets `canReview` using ctx (completed contract + client + no review yet)
-export const contractPermissions = (viewer, contract, _ctx = {}) => {
+export const contractPermissions = (viewer, contract) => {
   const rel = relationToContract(viewer, contract);
   return {
     canChangeStatus: rel === ACTORS.ADMIN && contract?.status === ContractStatus.ACTIVE,
     canChat: rel === ACTORS.CLIENT || rel === ACTORS.PROVIDER,
-    canReview: false,
+    canReview: canReviewContract(viewer, contract, { existingReview: contract?.review }),
   };
 };

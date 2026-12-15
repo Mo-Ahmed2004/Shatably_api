@@ -85,6 +85,37 @@ describe('utils/storage', () => {
     });
   });
 
+  describe('saveFiles', () => {
+    const files = ['a.png', 'b.png'].map((originalname) => ({
+      buffer: Buffer.from(originalname),
+      originalname,
+      mimetype: 'image/png',
+    }));
+    const target = { folder: 'portfolio', visibility: 'public' };
+
+    it('stores every file and returns the keys in order', async () => {
+      const keys = await storage.saveFiles(files, target);
+      assert.equal(keys.length, 2);
+      assert.deepEqual(
+        fakeSend.mock.calls.map((call) => call.arguments[0].input.Key),
+        keys
+      );
+    });
+
+    it('removes the files already stored when a later one fails, then rethrows', async () => {
+      fakeSend.mock.mockImplementationOnce(async () => {
+        throw new Error('Neon temporarily unavailable');
+      }, 1);
+
+      await assert.rejects(() => storage.saveFiles(files, target), /Neon temporarily unavailable/);
+
+      const commands = fakeSend.mock.calls.map((call) => call.arguments[0]);
+      assert.equal(commands.length, 3); // put a, put b (fails), delete a
+      assert.equal(commands[2].constructor.name, 'DeleteObjectCommand');
+      assert.equal(commands[2].input.Key, commands[0].input.Key);
+    });
+  });
+
   describe('deleteFile & deleteFiles', () => {
     it('sends DeleteObjectCommand to the right bucket', async () => {
       await storage.deleteFile('post-photos/abc.jpg', 'public');

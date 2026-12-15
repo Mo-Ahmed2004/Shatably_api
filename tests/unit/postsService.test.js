@@ -49,7 +49,7 @@ const mockProviderRepo = {
 };
 
 const mockStorage = {
-  saveFile: mock.fn(),
+  saveFiles: mock.fn(async () => []),
   deleteFile: mock.fn(),
   deleteFiles: mock.fn(async () => []),
   publicUrl: mock.fn((key) => `https://storage.test/shatably-public/${key}`),
@@ -307,16 +307,17 @@ describe('postsService', () => {
     };
 
     it('stores photos in the public bucket and passes the keys to create', async () => {
-      mockStorage.saveFile.mock.mockImplementationOnce(async () => ({ key: 'post-photos/1.png' }), 0);
-      mockStorage.saveFile.mock.mockImplementationOnce(async () => ({ key: 'post-photos/2.png' }), 1);
+      mockStorage.saveFiles.mock.mockImplementationOnce(async () => ['post-photos/1.png', 'post-photos/2.png']);
       mockPostRepo.create.mock.mockImplementationOnce(async () =>
         makePost({ photos: [{ id: 'p1', photo_url: 'post-photos/1.png' }] })
       );
 
       const post = await postService.createPost(owner, body, makeFiles(2));
 
-      assert.equal(mockStorage.saveFile.mock.calls[0].arguments[1].folder, STORAGE.FOLDERS.POST_PHOTOS);
-      assert.equal(mockStorage.saveFile.mock.calls[0].arguments[1].visibility, STORAGE.VISIBILITY.PUBLIC);
+      assert.deepEqual(mockStorage.saveFiles.mock.calls[0].arguments[1], {
+        folder: STORAGE.FOLDERS.POST_PHOTOS,
+        visibility: STORAGE.VISIBILITY.PUBLIC,
+      });
       const createArgs = mockPostRepo.create.mock.calls[0].arguments[0];
       assert.equal(createArgs.posted_by, 'client-1');
       assert.deepEqual(createArgs.photoUrls, ['post-photos/1.png', 'post-photos/2.png']);
@@ -326,7 +327,7 @@ describe('postsService', () => {
     });
 
     it('deletes uploaded objects when create throws', async () => {
-      mockStorage.saveFile.mock.mockImplementationOnce(async () => ({ key: 'post-photos/x.png' }));
+      mockStorage.saveFiles.mock.mockImplementationOnce(async () => ['post-photos/x.png']);
       mockPostRepo.create.mock.mockImplementationOnce(async () => {
         throw new Error('DB connection lost');
       });
@@ -344,7 +345,7 @@ describe('postsService', () => {
         () => postService.createPost(owner, body, makeFiles(UPLOADS.MAX_POST_PHOTOS + 1)),
         (err) => err.statusCode === 400 && err.message === 'A post can have at most 10 photos'
       );
-      assert.equal(mockStorage.saveFile.mock.callCount(), 0);
+      assert.equal(mockStorage.saveFiles.mock.callCount(), 0);
     });
   });
 
@@ -517,18 +518,17 @@ describe('postsService', () => {
         () => postService.addPhotos(owner, 'post-1', makeFiles(3)),
         (err) => err.statusCode === 409 && err.message === 'A post can have at most 10 photos'
       );
-      assert.equal(mockStorage.saveFile.mock.callCount(), 0);
+      assert.equal(mockStorage.saveFiles.mock.callCount(), 0);
     });
 
     it('adds photos up to exactly 10', async () => {
       mockPostRepo.findById.mock.mockImplementation(async () => makePost());
       mockPostRepo.countPhotos.mock.mockImplementationOnce(async () => 8);
-      mockStorage.saveFile.mock.mockImplementation(async () => ({ key: 'post-photos/n.png' }));
+      mockStorage.saveFiles.mock.mockImplementationOnce(async () => ['post-photos/n.png', 'post-photos/n.png']);
       mockPostRepo.addPhotos.mock.mockImplementationOnce(async () => ({ count: 2 }));
 
       await postService.addPhotos(owner, 'post-1', makeFiles(2));
       mockPostRepo.findById.mock.restore();
-      mockStorage.saveFile.mock.restore();
 
       assert.deepEqual(mockPostRepo.addPhotos.mock.calls[0].arguments, [
         'post-1',

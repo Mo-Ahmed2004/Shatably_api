@@ -688,6 +688,7 @@ All paths are under `/api/v1`. All routes require `verifyAuth` unless marked �
 | `GET /providers/:providerId/portfolio` | any | Portfolio items with images (through `ContractPortfolio → Contract → Application.provider_id`). |
 | `POST /providers/me/portfolio` | provider | `{ contract_id, title, description }` + images. Contract must be the provider's and `COMPLETED`, one per contract (unique). |
 | `PATCH /providers/me/portfolio/:pid`, `DELETE /providers/me/portfolio/:pid` | provider | Owner only. |
+| `POST /providers/me/portfolio/:pid/images`, `DELETE /providers/me/portfolio/:pid/images/:imageId` | provider | Owner only. Add images (at most 10 per item in total) or remove one. |
 
 **Profile management (incl. portfolio)** = `GET /auth/me` + `PATCH /users/me` + `PATCH /providers/me` + portfolio endpoints.
 **Verified provider**: `doc_status === 'APPROVED'`. Unverified providers can log in, edit their profile and upload docs, but **cannot apply**, cannot appear in search, and cannot accept invitations.
@@ -1025,7 +1026,7 @@ export const signedReadUrl = async (key) => { /* presigned GET on the private bu
 | File | Endpoint | Neon bucket |
 |---|---|---|
 | Post photos | `POST /posts`, `POST /posts/:id/photos` | `shatably-public` (`public_read`) |
-| Portfolio images | `POST /providers/me/portfolio` | `shatably-public` (`public_read`) |
+| Portfolio images | `POST /providers/me/portfolio`, `POST /providers/me/portfolio/:pid/images` | `shatably-public` (`public_read`) |
 | Provider verification docs | `POST /providers/me/docs` | `shatably-private`: only via the policy-checked `GET …/docs/:docId/file` → `302` to a presigned URL |
 | Payment verification image | `POST /payments/:id/verification` | `shatably-private`: only via `GET /payments/:id/verification` → `302` to a presigned URL |
 

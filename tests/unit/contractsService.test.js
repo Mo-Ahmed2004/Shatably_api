@@ -6,6 +6,7 @@ import {
   MilestoneStatus,
   NotificationType,
   PaymentStatus,
+  ReviewStatus,
 } from '@prisma/client';
 import { PLATFORM_FEE_PERCENT, ROLES } from '../../src/utils/constants.js';
 
@@ -213,6 +214,47 @@ describe('contractsService', () => {
         () => contractService.getContract(otherProvider, 'contract-1'),
         (err) => err.statusCode === 404
       );
+    });
+  });
+
+  describe('getContract review', () => {
+    const reviewedContract = (status) =>
+      makeContract({
+        status: ContractStatus.COMPLETED,
+        review: { r_id: 'review-1', rating: 5, comment: 'Great', status, created_at: null },
+      });
+    const getAs = (viewer, contract) => {
+      mockContractRepo.findDetails.mock.mockImplementationOnce(async () => contract);
+      return contractService.getContract(viewer, 'contract-1');
+    };
+
+    it('lets the client review a completed contract once', async () => {
+      const open = await getAs(clientViewer, makeContract({ status: ContractStatus.COMPLETED }));
+      assert.equal(open.review, null);
+      assert.equal(open.permissions.canReview, true);
+    });
+
+    it('returns the review and turns canReview off once reviewed', async () => {
+      const done = await getAs(clientViewer, reviewedContract(ReviewStatus.PUBLISHED));
+      assert.equal(done.review.r_id, 'review-1');
+      assert.equal(done.review.contract_id, 'contract-1');
+      assert.equal(done.review.author.name, 'Ali N.');
+      assert.equal(done.review.permissions.canEdit, true);
+      assert.equal(done.permissions.canReview, false);
+    });
+
+    it('hides an unpublished review from the provider but not from the client or admins', async () => {
+      const hidden = reviewedContract(ReviewStatus.UNPUBLISHED);
+
+      const providerView = await getAs(providerViewer, hidden);
+      assert.equal(providerView.review, null);
+
+      const adminView = await getAs(adminViewer, hidden);
+      assert.equal(adminView.review.status, ReviewStatus.UNPUBLISHED);
+
+      const clientView = await getAs(clientViewer, hidden);
+      assert.equal(clientView.review.status, ReviewStatus.UNPUBLISHED);
+      assert.equal(clientView.permissions.canReview, false);
     });
   });
 
