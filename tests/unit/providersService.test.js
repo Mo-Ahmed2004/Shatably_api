@@ -164,6 +164,7 @@ describe('providersService', () => {
         canVerify: false,
         canViewDocs: false,
         canInvite: false,
+        canChat: true,
       });
     });
 

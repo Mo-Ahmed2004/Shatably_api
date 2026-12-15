@@ -3,6 +3,7 @@ import { ACTORS, ROLES } from '../utils/constants.js';
 import { allowedNextStatuses } from './transitions.js';
 import { paymentPermissions } from './payments.js';
 import { canReviewContract } from './reviews.js';
+import { canStartChat } from './chats.js';
 
 // Relationship
 export const relationToContract = (viewer, contract) => {
@@ -42,11 +43,24 @@ export const milestonePermissions = (viewer, contract, milestone) => {
   };
 };
 
-export const contractPermissions = (viewer, contract) => {
+// Phase 6 sets `canReview` using ctx (completed contract + client + no review yet)
+export const contractPermissions = (viewer, contract, ctx = {}) => {
   const rel = relationToContract(viewer, contract);
+  const target =
+    rel === ACTORS.CLIENT
+      ? { u_id: contract?.application?.provider_id, role: ROLES.PROVIDER }
+      : rel === ACTORS.PROVIDER
+        ? { u_id: contract?.application?.jobPost?.posted_by, role: ROLES.CLIENT }
+        : null;
+
   return {
     canChangeStatus: rel === ACTORS.ADMIN && contract?.status === ContractStatus.ACTIVE,
-    canChat: rel === ACTORS.CLIENT || rel === ACTORS.PROVIDER,
+        canChat: target
+      ? canStartChat(viewer, target, {
+          providerVerified: ctx.providerVerified ?? true,
+          hasApplicationOrInvitation: true,
+        })
+      : false,
     canReview: canReviewContract(viewer, contract, { existingReview: contract?.review }),
   };
 };

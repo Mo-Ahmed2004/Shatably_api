@@ -156,6 +156,7 @@ describe('contractsPolicy', () => {
         canChat: false,
         canReview: false,
       });
+      assert.equal(contractPermissions(client, active, { providerVerified: false }).canChat, false);
     });
 
     it('sets canReview for the client of a completed contract until it is reviewed', () => {

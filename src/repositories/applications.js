@@ -72,6 +72,16 @@ export const listPendingForPost = (post_id, db = prisma) =>
     select: { app_id: true, provider_id: true },
   });
 
+export const existsBetween = (clientId, providerId, db = prisma) =>
+  db.jobApplication
+    .count({
+      where: {
+        provider_id: providerId,
+        jobPost: { posted_by: clientId },
+      },
+    })
+    .then((n) => n > 0);
+
 // Create / Update
 // Application + its milestones in one nested call (same style as createProvider)
 export const create = (
