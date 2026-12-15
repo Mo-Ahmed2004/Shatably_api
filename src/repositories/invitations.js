@@ -69,6 +69,16 @@ export const listPendingForPost = (post_id, db = prisma) =>
 export const listProviderIdsForPost = (post_id, db = prisma) =>
   db.jobInvitation.findMany({ where: { post_id }, select: { provider_id: true } });
 
+export const existsBetween = (clientId, providerId, db = prisma) =>
+  db.jobInvitation
+    .count({
+      where: {
+        provider_id: providerId,
+        jobPost: { posted_by: clientId },
+      },
+    })
+    .then((n) => n > 0);
+
 // Create / Update
 export const create = ({ post_id, provider_id, message }, db = prisma) =>
   db.jobInvitation.create({

@@ -24,7 +24,11 @@ export const PLATFORM_FEE_PERCENT = Number(process.env.PLATFORM_FEE_PERCENT) || 
 export const RECOMMENDED_POSTS_LIMIT = 20;
 
 // Pagination
-export const PAGINATION = Object.freeze({ DEFAULT_LIMIT: 20, MAX_LIMIT: 100 });
+export const PAGINATION = Object.freeze({
+  DEFAULT_LIMIT: 20,
+  CHAT_MESSAGES_LIMIT: 30,
+  MAX_LIMIT: 100,
+});
 
 // Uploads (validated in uploadMiddleware.js before anything reaches storage)
 export const UPLOADS = Object.freeze({

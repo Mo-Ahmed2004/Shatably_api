@@ -1,0 +1,197 @@
+tags:
+  - name: Notifications
+    description: |
+      Personal in-app notifications for every authenticated user (clients, providers, and admins).
+      Notifications are always scoped strictly to the authenticated user's own `u_id` (no admin override).
+
+paths:
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: List authenticated user's notifications
+      description: |
+        Returns the authenticated user's notifications ordered newest first (`created_at desc`), paginated, with an optional `status` filter (`UNREAD` or `READ`).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Filter notifications by read status
+          schema:
+            $ref: '#/components/schemas/NotificationStatus'
+      responses:
+        '200':
+          description: Paginated list of notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Get unread notification count (bell badge)
+      description: Returns the number of `UNREAD` notifications belonging to the authenticated user.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Unread notification count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/notifications/{notificationId}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      description: |
+        Marks a single notification as `READ`. Only the notification's recipient can mark it read; missing or foreign notifications both return `404`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/NotificationIdPath'
+      responses:
+        '200':
+          description: Notification marked as read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationReadResponse'
+        '400':
+          description: Invalid notificationId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    NotificationIdPath:
+      name: notificationId
+      in: path
+      required: true
+      description: Notification UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    NotificationStatus:
+      type: string
+      enum:
+        - UNREAD
+        - READ
+
+    NotificationType:
+      type: string
+      enum:
+        - NEW_APPLICATION
+        - APPLICATION_STATUS
+        - NEW_INVITATION
+        - INVITATION_STATUS
+        - MILESTONE_STATUS
+        - PAYMENT_STATUS
+        - DOC_STATUS
+        - NEW_REVIEW
+        - NEW_MESSAGE
+        - ACCOUNT_STATUS
+        - POST_STATUS
+
+    Notification:
+      type: object
+      required: [notification_id, recipient_id, type, message, status, created_at]
+      properties:
+        notification_id:
+          type: string
+          format: uuid
+        recipient_id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/NotificationType'
+        message:
+          type: string
+          example: New message from Ahmed Ali
+        link:
+          type: string
+          nullable: true
+          example: /chats/11111111-1111-4111-8111-111111111111
+        status:
+          $ref: '#/components/schemas/NotificationStatus'
+        created_at:
+          type: string
+          format: date-time
+
+    UnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+          example: 3
+
+    NotificationListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Notification'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    UnreadCountResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: '#/components/schemas/UnreadCount'
+
+    NotificationReadResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [notification_id, status]
+          properties:
+            notification_id:
+              type: string
+              format: uuid
+            status:
+              $ref: '#/components/schemas/NotificationStatus'
+              example: READ
