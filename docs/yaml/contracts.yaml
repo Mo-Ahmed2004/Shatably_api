@@ -1,0 +1,455 @@
+tags:
+  - name: Contracts
+    description: Shared contract screens, admin contract status overrides, and the milestone delivery lifecycle. Contracts are created automatically when an application is accepted.
+
+paths:
+  /api/v1/contracts:
+    get:
+      tags: [Contracts]
+      summary: List contracts scoped to the viewer
+      description: |
+        Client → contracts on own posts; provider → own contracts; admin → all contracts.
+        The viewer's scope always wins over query filters. Each item includes post title, counterpart name (admins receive both `client` and `provider`), and milestone completion progress.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ContractStatus'
+      responses:
+        '200':
+          description: Paginated list of contracts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/contracts/{contractId}:
+    get:
+      tags: [Contracts]
+      summary: View shared contract details
+      description: |
+        Visible to the contract's client, provider, and admins; non-participants receive 404.
+        Returns `counterpart` (the provider for a client, the client for a provider; admins receive both `client` and `provider`) including contact info, all milestones with `permissions`, and `payment` summaries for `COMPLETED` milestones (`null` otherwise).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContractIdPath'
+      responses:
+        '200':
+          description: Contract details with milestones and viewer permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDetailsResponse'
+        '400':
+          description: Invalid contractId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/contracts/{contractId}/status:
+    patch:
+      tags: [Contracts]
+      summary: Admin override for contract status
+      description: |
+        Moderators and super admins can move an `ACTIVE` contract to `TERMINATED` or force-`COMPLETED`.
+        Notifies both client and provider (`POST_STATUS`). When set to `COMPLETED`, also auto-completes the job post if it is `IN_PROGRESS` and all of its contracts are `COMPLETED`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContractIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractStatusRequest'
+            example:
+              status: TERMINATED
+              reason: Both parties agreed to cancel work
+      responses:
+        '200':
+          description: Contract status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDetailsResponse'
+        '400':
+          description: Invalid contractId or body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Invalid transition (e.g. contract already COMPLETED or TERMINATED) or concurrent status change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/contracts/{contractId}/milestones/{milestoneId}/status:
+    patch:
+      tags: [Contracts]
+      summary: Transition a milestone's status
+      description: |
+        Milestones can only change while the contract is `ACTIVE`.
+        - **Provider** (or admin): `PENDING → IN_PROGRESS | SUBMITTED`, `IN_PROGRESS → SUBMITTED`, `REJECTED → IN_PROGRESS | SUBMITTED`.
+        - **Client** (or admin): `SUBMITTED → COMPLETED | REJECTED`.
+        Moving to `COMPLETED` creates the milestone's `Payment` row (`UNPAID`, `fee_percent = PLATFORM_FEE_PERCENT`) in the same transaction, notifies both parties, and auto-completes the contract (and post, if all its contracts are completed) when no incomplete milestones remain.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ContractIdPath'
+        - $ref: '#/components/parameters/MilestoneIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MilestoneStatusRequest'
+            example:
+              status: COMPLETED
+      responses:
+        '200':
+          description: Milestone status updated (includes updated contract status for progress refresh)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MilestoneStatusResponse'
+        '400':
+          description: Invalid UUIDs or body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Actor is not allowed to perform this milestone transition (e.g. provider attempting COMPLETED, client attempting SUBMITTED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Contract hidden/not found, or milestone does not belong to this contract
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Contract is not active, invalid/no-op milestone transition, or concurrent milestone change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    ContractIdPath:
+      name: contractId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+    MilestoneIdPath:
+      name: milestoneId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ContractStatus:
+      type: string
+      enum: [ACTIVE, COMPLETED, TERMINATED]
+
+    PaymentStatus:
+      type: string
+      enum: [UNPAID, PENDING_VERIFICATION, COMPLETED, REJECTED]
+
+    Counterpart:
+      type: object
+      properties:
+        u_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Mona Hassan
+        role:
+          type: string
+          enum: [client, provider]
+        phone_num:
+          type: string
+          description: Present on contract details (`GET /contracts/:contractId`)
+          example: '01198765432'
+        email:
+          type: string
+          format: email
+          description: Present on contract details (`GET /contracts/:contractId`)
+          example: mona@example.com
+
+    ContractProgress:
+      type: object
+      properties:
+        completed:
+          type: integer
+          example: 1
+        total:
+          type: integer
+          example: 2
+
+    ContractListItem:
+      type: object
+      properties:
+        c_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ContractStatus'
+        created_at:
+          type: string
+          format: date-time
+        post:
+          type: object
+          properties:
+            post_id:
+              type: string
+              format: uuid
+            title:
+              type: string
+              example: Kitchen plumbing renovation
+        counterpart:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for client and provider viewers
+        client:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for admin viewers
+        provider:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for admin viewers
+        progress:
+          $ref: '#/components/schemas/ContractProgress'
+
+    PaymentSummary:
+      type: object
+      properties:
+        p_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        fee_amount:
+          type: string
+          example: '400.00'
+        total_amount:
+          type: string
+          example: '4400.00'
+
+    MilestonePermissions:
+      type: object
+      properties:
+        allowedStatuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/MilestoneStatus'
+        canUploadPayment:
+          type: boolean
+
+    MilestoneView:
+      type: object
+      properties:
+        m_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: Replace pipes
+        description:
+          type: string
+          nullable: true
+        amount:
+          type: string
+          example: '4000.00'
+        due_date:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/MilestoneStatus'
+        payment:
+          allOf:
+            - $ref: '#/components/schemas/PaymentSummary'
+          nullable: true
+        permissions:
+          $ref: '#/components/schemas/MilestonePermissions'
+
+    ContractPermissions:
+      type: object
+      properties:
+        canChangeStatus:
+          type: boolean
+        canChat:
+          type: boolean
+        canReview:
+          type: boolean
+
+    ContractDetails:
+      type: object
+      properties:
+        contract:
+          type: object
+          properties:
+            c_id:
+              type: string
+              format: uuid
+            status:
+              $ref: '#/components/schemas/ContractStatus'
+            created_at:
+              type: string
+              format: date-time
+        post:
+          type: object
+          properties:
+            post_id:
+              type: string
+              format: uuid
+            title:
+              type: string
+        counterpart:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for client and provider viewers
+        client:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for admin viewers
+        provider:
+          $ref: '#/components/schemas/Counterpart'
+          description: Present for admin viewers
+        application:
+          type: object
+          properties:
+            app_id:
+              type: string
+              format: uuid
+            bid:
+              type: string
+              example: '12000.00'
+            start_date:
+              type: string
+              format: date-time
+            duration:
+              type: string
+              example: 3 weeks
+        milestones:
+          type: array
+          items:
+            $ref: '#/components/schemas/MilestoneView'
+        review:
+          type: object
+          nullable: true
+          properties:
+            r_id:
+              type: string
+              format: uuid
+            rating:
+              type: integer
+              nullable: true
+            comment:
+              type: string
+              nullable: true
+            status:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+              nullable: true
+        permissions:
+          $ref: '#/components/schemas/ContractPermissions'
+
+    ContractStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ContractStatus'
+        reason:
+          type: string
+          maxLength: 500
+
+    MilestoneStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/MilestoneStatus'
+        reason:
+          type: string
+          maxLength: 500
+
+    ContractListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ContractListItem'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    ContractDetailsResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: '#/components/schemas/ContractDetails'
+
+    MilestoneStatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            milestone:
+              $ref: '#/components/schemas/MilestoneView'
+            contract:
+              type: object
+              properties:
+                status:
+                  $ref: '#/components/schemas/ContractStatus'

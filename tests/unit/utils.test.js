@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { toPage, pageMeta } from '../../src/utils/pagination.js';
 import { pick } from '../../src/utils/object.js';
 import { milestonesSumToBid, milestonesDueAfterStart } from '../../src/utils/milestones.js';
+import { feeAmount, totalAmount, formatMoney } from '../../src/utils/money.js';
 
 describe('shared utils', () => {
   describe('pagination', () => {
@@ -44,6 +45,19 @@ describe('shared utils', () => {
       const start = new Date('2027-01-10');
       assert.equal(milestonesDueAfterStart([{ due_date: '2027-01-10' }, { due_date: new Date('2027-02-01') }], start), true);
       assert.equal(milestonesDueAfterStart([{ due_date: '2027-01-09' }], start), false);
+    });
+  });
+
+  describe('money', () => {
+    it('computes feeAmount and totalAmount accurately with Prisma.Decimal', () => {
+      assert.equal(formatMoney(feeAmount(4000, 10)), '400.00');
+      assert.equal(formatMoney(totalAmount(4000, 10)), '4400.00');
+    });
+
+    it('rounds fractional percentages to 2 decimal places without float drift', () => {
+      assert.equal(formatMoney(feeAmount('333.33', 7.5)), '25.00');
+      assert.equal(formatMoney(totalAmount('333.33', 7.5)), '358.33');
+      assert.equal(formatMoney(feeAmount('100.00', 0)), '0.00');
     });
   });
 });

@@ -3,6 +3,7 @@ import * as providerRepo from '../repositories/providers.js';
 import * as postRepo from '../repositories/posts.js';
 import * as applicationRepo from '../repositories/applications.js';
 import * as invitationRepo from '../repositories/invitations.js';
+import * as contractRepo from '../repositories/contracts.js';
 import { runInTransaction } from '../repositories/transaction.js';
 import { formatProviderProfile } from './accounts.js';
 import { notify } from './notifications.js';
@@ -15,7 +16,7 @@ import {
 } from '../policies/providers.js';
 import { relationToPost } from '../policies/posts.js';
 import { assertTransition } from '../policies/transitions.js';
-import { ACTORS, STORAGE } from '../utils/constants.js';
+import { ACTORS, ROLES, STORAGE } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
 import { pick } from '../utils/object.js';
 import { pageMeta } from '../utils/pagination.js';
@@ -98,7 +99,11 @@ export const getProvider = async (viewer, providerId) => {
     throw new NotFoundError('Provider');
   }
 
-  const includeContact = canSeeContact(viewer, provider);
+  const hasContract =
+    viewer?.role === ROLES.CLIENT
+      ? await contractRepo.existsBetween(viewer.u_id, providerId)
+      : false;
+  const includeContact = canSeeContact(viewer, provider, { hasContract });
   return {
     provider: formatProvider(provider, { includeContact }),
     permissions: providerPermissions(viewer, provider),
