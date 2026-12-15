@@ -28,6 +28,26 @@ export const saveFile = async (buffer, { folder, originalName = '', mimeType, vi
   return { key };
 };
 
+// Saves multer files one by one and returns their keys; if one fails, removes what was already stored
+export const saveFiles = async (files, { folder, visibility }) => {
+  const keys = [];
+  try {
+    for (const file of files) {
+      const { key } = await saveFile(file.buffer, {
+        folder,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        visibility,
+      });
+      keys.push(key);
+    }
+    return keys;
+  } catch (err) {
+    await deleteFiles(keys, visibility);
+    throw err;
+  }
+};
+
 // Delete
 // S3 delete is idempotent. Failures are logged, never rethrown: a leftover object must never fail the user's request.
 export const deleteFile = async (key, visibility) => {

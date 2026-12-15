@@ -2,6 +2,7 @@ import { ContractStatus } from '@prisma/client';
 import { ACTORS, ROLES } from '../utils/constants.js';
 import { allowedNextStatuses } from './transitions.js';
 import { paymentPermissions } from './payments.js';
+import { canReviewContract } from './reviews.js';
 import { canStartChat } from './chats.js';
 
 // Relationship
@@ -54,12 +55,12 @@ export const contractPermissions = (viewer, contract, ctx = {}) => {
 
   return {
     canChangeStatus: rel === ACTORS.ADMIN && contract?.status === ContractStatus.ACTIVE,
-    canChat: target
+        canChat: target
       ? canStartChat(viewer, target, {
           providerVerified: ctx.providerVerified ?? true,
           hasApplicationOrInvitation: true,
         })
       : false,
-    canReview: false,
+    canReview: canReviewContract(viewer, contract, { existingReview: contract?.review }),
   };
 };

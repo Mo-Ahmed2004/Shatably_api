@@ -43,6 +43,7 @@ paths:
       description: |
         Visible to the contract's client, provider, and admins; non-participants receive 404.
         Returns `counterpart` (the provider for a client, the client for a provider; admins receive both `client` and `provider`) including contact info, all milestones with `permissions`, and `payment` summaries for `COMPLETED` milestones (`null` otherwise).
+        `review` is the client's review, or `null`. An unpublished review is `null` for the provider.
       security:
         - cookieAuth: []
       parameters:
@@ -318,6 +319,7 @@ components:
           type: boolean
         canReview:
           type: boolean
+          description: The contract's client, contract COMPLETED, not reviewed yet
 
     ContractDetails:
       type: object
@@ -370,24 +372,9 @@ components:
           items:
             $ref: '#/components/schemas/MilestoneView'
         review:
-          type: object
+          allOf:
+            - $ref: '#/components/schemas/Review'
           nullable: true
-          properties:
-            r_id:
-              type: string
-              format: uuid
-            rating:
-              type: integer
-              nullable: true
-            comment:
-              type: string
-              nullable: true
-            status:
-              type: string
-            created_at:
-              type: string
-              format: date-time
-              nullable: true
         permissions:
           $ref: '#/components/schemas/ContractPermissions'
 

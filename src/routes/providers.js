@@ -5,23 +5,33 @@ import {
   requireAdminRole,
   resolveMe,
 } from '../middlewares/authMiddleware.js';
-import { uploadDocs } from '../middlewares/uploadMiddleware.js';
+import { uploadDocs, uploadImages } from '../middlewares/uploadMiddleware.js';
 import validate from '../middlewares/validatorMiddleware.js';
 import { ROLES, UPLOADS } from '../utils/constants.js';
 import {
   providerIdParams,
   providerDocParams,
   myDocParams,
+  portfolioParams,
+  portfolioImageParams,
   searchProvidersQuery,
   updateProviderSchema,
   docStatusSchema,
+  createPortfolioSchema,
+  updatePortfolioSchema,
 } from '../validations/providerValidator.js';
 import {
   updateMyProfile,
   uploadDocs as uploadProviderDocs,
   deleteDoc,
+  createPortfolioItem,
+  updatePortfolioItem,
+  deletePortfolioItem,
+  addPortfolioImages,
+  deletePortfolioImage,
   searchProviders,
   getProvider,
+  listPortfolio,
   listDocs,
   getDocFile,
   changeDocStatus,
@@ -68,6 +78,68 @@ router.delete(
   deleteDoc
 );
 
+/**
+ * @desc   Create a portfolio item from an own COMPLETED contract, with up to 10 images (multipart)
+ * @route  POST /api/v1/providers/me/portfolio
+ * @access Private (Provider)
+ */
+router.post(
+  '/me/portfolio',
+  allowedTo(ROLES.PROVIDER),
+  uploadImages('images', UPLOADS.MAX_PORTFOLIO_IMAGES),
+  validate({ body: createPortfolioSchema }),
+  createPortfolioItem
+);
+
+/**
+ * @desc   Edit the title or description of an own portfolio item
+ * @route  PATCH /api/v1/providers/me/portfolio/:pid
+ * @access Private (Provider)
+ */
+router.patch(
+  '/me/portfolio/:pid',
+  allowedTo(ROLES.PROVIDER),
+  validate({ params: portfolioParams, body: updatePortfolioSchema }),
+  updatePortfolioItem
+);
+
+/**
+ * @desc   Delete an own portfolio item and its images
+ * @route  DELETE /api/v1/providers/me/portfolio/:pid
+ * @access Private (Provider)
+ */
+router.delete(
+  '/me/portfolio/:pid',
+  allowedTo(ROLES.PROVIDER),
+  validate({ params: portfolioParams }),
+  deletePortfolioItem
+);
+
+/**
+ * @desc   Add images to an own portfolio item (at most 10 images in total)
+ * @route  POST /api/v1/providers/me/portfolio/:pid/images
+ * @access Private (Provider)
+ */
+router.post(
+  '/me/portfolio/:pid/images',
+  allowedTo(ROLES.PROVIDER),
+  validate({ params: portfolioParams }),
+  uploadImages('images', UPLOADS.MAX_PORTFOLIO_IMAGES),
+  addPortfolioImages
+);
+
+/**
+ * @desc   Remove one image from an own portfolio item
+ * @route  DELETE /api/v1/providers/me/portfolio/:pid/images/:imageId
+ * @access Private (Provider)
+ */
+router.delete(
+  '/me/portfolio/:pid/images/:imageId',
+  allowedTo(ROLES.PROVIDER),
+  validate({ params: portfolioImageParams }),
+  deletePortfolioImage
+);
+
 // Provider search & profile
 /**
  * @desc   Search and list providers with filters and viewer-based visibility scope
@@ -86,6 +158,18 @@ router.get(
   resolveMe('providerId'),
   validate({ params: providerIdParams }),
   getProvider
+);
+
+/**
+ * @desc   List a visible provider's portfolio items with their images
+ * @route  GET /api/v1/providers/:providerId/portfolio
+ * @access Private (Authenticated)
+ */
+router.get(
+  '/:providerId/portfolio',
+  resolveMe('providerId'),
+  validate({ params: providerIdParams }),
+  listPortfolio
 );
 
 // Admin verification documents & status

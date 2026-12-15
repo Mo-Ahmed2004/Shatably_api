@@ -6,6 +6,7 @@ import {
   companyFields,
   uuidParams,
   paginationQuery,
+  requiredText,
   optionalText,
   sortField,
   statusBody,
@@ -17,6 +18,10 @@ export const providerIdParams = uuidParams('providerId');
 export const providerDocParams = uuidParams('providerId', 'docId');
 
 export const myDocParams = uuidParams('docId');
+
+export const portfolioParams = uuidParams('pid');
+
+export const portfolioImageParams = uuidParams('pid', 'imageId');
 
 export const searchProvidersQuery = paginationQuery.extend({
   q: optionalText('Search text', 100),
@@ -42,3 +47,15 @@ export const updateProviderSchema = z
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field to update');
 
 export const docStatusSchema = statusBody(ProviderDocStatus);
+
+// Portfolio
+export const createPortfolioSchema = z.object({
+  contract_id: z.uuid('contract_id must be a valid id'),
+  title: requiredText('Title', 150),
+  description: optionalText('Description', 2000),
+});
+
+export const updatePortfolioSchema = createPortfolioSchema
+  .omit({ contract_id: true })
+  .partial()
+  .refine((b) => Object.keys(b).length > 0, 'Provide at least one field to update');

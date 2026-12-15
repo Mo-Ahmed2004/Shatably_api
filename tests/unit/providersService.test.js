@@ -43,10 +43,16 @@ const mockContractRepo = {
   existsBetween: mock.fn(),
 };
 
+const mockPortfolioRepo = {
+  listForProvider: mock.fn(async () => []),
+};
+
 const mockStorage = {
   saveFile: mock.fn(),
+  saveFiles: mock.fn(),
   deleteFile: mock.fn(),
   deleteFiles: mock.fn(),
+  publicUrl: mock.fn((key) => `https://storage.test/shatably-public/${key}`),
   signedReadUrl: mock.fn(),
 };
 
@@ -66,6 +72,7 @@ before(async () => {
   mock.module('../../src/repositories/applications.js', { exports: mockApplicationRepo });
   mock.module('../../src/repositories/invitations.js', { exports: mockInvitationRepo });
   mock.module('../../src/repositories/contracts.js', { exports: mockContractRepo });
+  mock.module('../../src/repositories/portfolio.js', { exports: mockPortfolioRepo });
   mock.module('../../src/repositories/transaction.js', { exports: mockTransaction });
   mock.module('../../src/services/notifications.js', { exports: mockNotifications });
   mock.module('../../src/utils/storage.js', { exports: mockStorage });
@@ -106,9 +113,13 @@ describe('providersService', () => {
 
   beforeEach(() => {
     Object.values(mockProviderRepo).forEach((fn) => fn.mock?.resetCalls());
-    [mockPostRepo, mockApplicationRepo, mockInvitationRepo, mockContractRepo].forEach((group) =>
-      Object.values(group).forEach((fn) => fn.mock.resetCalls())
-    );
+    [
+      mockPostRepo,
+      mockApplicationRepo,
+      mockInvitationRepo,
+      mockContractRepo,
+      mockPortfolioRepo,
+    ].forEach((group) => Object.values(group).forEach((fn) => fn.mock.resetCalls()));
     Object.values(mockStorage).forEach((fn) => fn.mock.resetCalls());
     mockNotifications.notify.mock.resetCalls();
     mockTransaction.runInTransaction.mock.resetCalls();
@@ -177,6 +188,29 @@ describe('providersService', () => {
       const selfView = await providerService.getProvider(providerViewer, 'prov-1');
       assert.equal(selfView.provider.phone_num, '01198765432');
       assert.equal(mockContractRepo.existsBetween.mock.callCount(), 0);
+    });
+
+    it('embeds the first 3 portfolio items and the total count in the profile', async () => {
+      mockProviderRepo.findProfileById.mock.mockImplementationOnce(async () => makeProviderRecord());
+      mockPortfolioRepo.listForProvider.mock.mockImplementationOnce(async () =>
+        ['1', '2', '3', '4'].map((n) => ({
+          pid: `item-${n}`,
+          title: `Job ${n}`,
+          description: null,
+          images: [{ id: `img-${n}`, image_url: `portfolio/${n}.png` }],
+          contractPortfolio: { contract_id: `contract-${n}` },
+        }))
+      );
+
+      const view = await providerService.getProvider(adminViewer, 'prov-1');
+
+      assert.equal(mockPortfolioRepo.listForProvider.mock.calls[0].arguments[0], 'prov-1');
+      assert.equal(view.portfolioCount, 4);
+      assert.deepEqual(view.portfolio.map((item) => item.pid), ['item-1', 'item-2', 'item-3']);
+      assert.equal(
+        view.portfolio[0].images[0].url,
+        'https://storage.test/shatably-public/portfolio/1.png'
+      );
     });
   });
 

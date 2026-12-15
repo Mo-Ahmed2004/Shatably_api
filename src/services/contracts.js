@@ -10,6 +10,7 @@ import * as paymentRepo from '../repositories/payments.js';
 import * as postRepo from '../repositories/posts.js';
 import { runInTransaction } from '../repositories/transaction.js';
 import { notify, notifyMany } from './notifications.js';
+import { formatReview } from './reviews.js';
 import {
   relationToContract,
   canViewContract,
@@ -17,6 +18,7 @@ import {
   milestonePermissions,
   contractPermissions,
 } from '../policies/contracts.js';
+import { canViewReview } from '../policies/reviews.js';
 import { assertTransition } from '../policies/transitions.js';
 import { ACTORS, PLATFORM_FEE_PERCENT, ROLES } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
@@ -100,6 +102,13 @@ const formatContractListItem = (viewer, contract) => {
   };
 };
 
+// An unpublished review is shown to the client and admins, never to the provider
+const formatContractReview = (viewer, contract) => {
+  if (!contract.review) return null;
+  const review = { ...contract.review, contract };
+  return canViewReview(viewer, review) ? formatReview(viewer, review) : null;
+};
+
 const formatContractDetails = (viewer, contract) => {
   const rel = relationToContract(viewer, contract);
   const { application } = contract;
@@ -123,7 +132,7 @@ const formatContractDetails = (viewer, contract) => {
       duration: application.duration,
     },
     milestones: application.milestones.map((m) => formatMilestoneView(viewer, contract, m)),
-    review: contract.review ?? null,
+    review: formatContractReview(viewer, contract),
     permissions: contractPermissions(viewer, contract),
   };
 };

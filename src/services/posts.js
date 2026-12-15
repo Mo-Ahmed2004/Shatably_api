@@ -18,7 +18,7 @@ import { assertTransition } from '../policies/transitions.js';
 import { ACTORS, STORAGE, UPLOADS } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
 import { pageMeta } from '../utils/pagination.js';
-import { saveFile, deleteFile, deleteFiles, publicUrl } from '../utils/storage.js';
+import { saveFiles, deleteFile, deleteFiles, publicUrl } from '../utils/storage.js';
 import logger from '../utils/logger.js';
 
 const postLogger = logger.child({ layer: 'service', module: 'posts' });
@@ -37,25 +37,11 @@ const formatPost = (post) => {
   };
 };
 
-// Uploads photos to the public bucket; on failure, removes what was already stored
-const savePhotos = async (files) => {
-  const keys = [];
-  try {
-    for (const file of files) {
-      const { key } = await saveFile(file.buffer, {
-        folder: STORAGE.FOLDERS.POST_PHOTOS,
-        originalName: file.originalname,
-        mimeType: file.mimetype,
-        visibility: STORAGE.VISIBILITY.PUBLIC,
-      });
-      keys.push(key);
-    }
-    return keys;
-  } catch (err) {
-    await deleteFiles(keys, STORAGE.VISIBILITY.PUBLIC);
-    throw err;
-  }
-};
+const savePhotos = (files) =>
+  saveFiles(files, {
+    folder: STORAGE.FOLDERS.POST_PHOTOS,
+    visibility: STORAGE.VISIBILITY.PUBLIC,
+  });
 
 // Loads a post the viewer owns and that is still OPEN (photo and edit flows)
 const loadOwnOpenPost = async (viewer, postId, blockedMessage) => {

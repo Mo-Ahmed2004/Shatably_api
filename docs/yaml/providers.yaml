@@ -1,6 +1,6 @@
 tags:
   - name: Providers
-    description: Provider search, public profiles, provider-only settings, verification documents, and admin verification review
+    description: Provider search, public profiles, portfolios, provider-only settings, verification documents, and admin verification review
 
 paths:
   /api/v1/providers:
@@ -203,11 +203,191 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/v1/providers/me/portfolio:
+    post:
+      tags: [Providers]
+      summary: Create a portfolio item from a completed contract (Provider)
+      description: The contract must belong to the authenticated provider and be `COMPLETED`. Each contract can have at most one portfolio item. Images are optional and public.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreatePortfolioRequest'
+      responses:
+        '201':
+          description: Portfolio item created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItemResponse'
+        '400':
+          description: Validation failed, unsupported file type, file too large, or more than 10 images
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Contract not found, or it belongs to another provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The contract is not completed, or it already has a portfolio item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/providers/me/portfolio/{pid}:
+    patch:
+      tags: [Providers]
+      summary: Edit a portfolio item's title or description (Provider)
+      description: Owner only; anyone else gets 404. Images are managed through the `/images` endpoints.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PortfolioIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePortfolioRequest'
+            example:
+              title: Full kitchen renovation
+      responses:
+        '200':
+          description: Portfolio item updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItemResponse'
+        '400':
+          description: Invalid pid, invalid fields, or empty body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Providers]
+      summary: Delete a portfolio item and its images (Provider)
+      description: Owner only; anyone else gets 404. Deletes the item, its image rows and the stored image files. The contract can then be used for a new item.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PortfolioIdPath'
+      responses:
+        '204':
+          description: Portfolio item deleted
+        '400':
+          description: Invalid pid UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/providers/me/portfolio/{pid}/images:
+    post:
+      tags: [Providers]
+      summary: Add images to a portfolio item (Provider)
+      description: Owner only; anyone else gets 404. An item can hold at most 10 images in total (existing + new).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PortfolioIdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AddPortfolioImagesRequest'
+      responses:
+        '201':
+          description: Images added; returns the updated item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItemResponse'
+        '400':
+          description: No images, unsupported file type, file too large, or more than 10 images in one request
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The item would exceed 10 images
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/providers/me/portfolio/{pid}/images/{imageId}:
+    delete:
+      tags: [Providers]
+      summary: Remove one image from a portfolio item (Provider)
+      description: Owner only; anyone else gets 404. Deletes the row and the stored image file. The last image can also be removed.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PortfolioIdPath'
+        - name: imageId
+          in: path
+          required: true
+          description: Portfolio image UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Image removed
+        '400':
+          description: Invalid pid or imageId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/providers/{providerId}:
     get:
       tags: [Providers]
       summary: View a provider profile
-      description: Returns a provider's profile and viewer permissions. Supports `me` as providerId. Unverified or inactive providers are hidden (404) from non-admin, non-self viewers. Contact info is returned only to self or admin (and clients with a contract once Phase 4 adds contracts).
+      description: Returns a provider's profile and viewer permissions. Supports `me` as providerId. Unverified or inactive providers are hidden (404) from non-admin, non-self viewers. Contact info is returned only to self, to admins, and to clients who share a contract with the provider. Includes the first 3 portfolio items and the total count.
       security:
         - cookieAuth: []
       parameters:
@@ -224,6 +404,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProviderProfileViewResponse'
+        '400':
+          description: Invalid providerId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/providers/{providerId}/portfolio:
+    get:
+      tags: [Providers]
+      summary: List a provider's portfolio
+      description: All portfolio items with their images, newest contract first. Supports `me` as providerId. Returns 404 when the provider is not visible to the viewer (unverified or inactive).
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          description: Provider UUID or `me`
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Portfolio items retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioListResponse'
         '400':
           description: Invalid providerId UUID
           content:
@@ -358,6 +570,16 @@ paths:
           $ref: '#/components/responses/Conflict'
 
 components:
+  parameters:
+    PortfolioIdPath:
+      name: pid
+      in: path
+      required: true
+      description: Portfolio item UUID
+      schema:
+        type: string
+        format: uuid
+
   schemas:
     ProviderCard:
       type: object
@@ -473,10 +695,21 @@ components:
 
     ProviderProfileView:
       type: object
-      required: [provider, permissions]
+      required: [provider, portfolio, portfolioCount, permissions]
       properties:
         provider:
           $ref: '#/components/schemas/ProviderProfileDetail'
+        portfolio:
+          type: array
+          maxItems: 3
+          description: Preview only; the full list is `GET /api/v1/providers/{providerId}/portfolio`
+          items:
+            $ref: '#/components/schemas/PortfolioItem'
+        portfolioCount:
+          type: integer
+          minimum: 0
+          description: Total number of portfolio items
+          example: 5
         permissions:
           $ref: '#/components/schemas/ProviderPermissions'
 
@@ -544,6 +777,124 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/ProviderDocStatus'
+
+    PortfolioImage:
+      type: object
+      required: [id, url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Public URL computed at read time from the stored object key
+          example: https://storage.example.neon.tech/shatably-public/portfolio/3f6c1a0e-8a7b-4c55-9f0e-2c1d2e3f4a5b.png
+
+    PortfolioItem:
+      type: object
+      required: [pid, contract_id, title, description, images]
+      properties:
+        pid:
+          type: string
+          format: uuid
+        contract_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The completed contract this item was created from
+        title:
+          type: string
+          maxLength: 150
+          example: Kitchen renovation in Nasr City
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+        images:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/PortfolioImage'
+
+    CreatePortfolioRequest:
+      type: object
+      required: [contract_id, title]
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Kitchen renovation in Nasr City
+        description:
+          type: string
+          maxLength: 2000
+        images:
+          type: array
+          maxItems: 10
+          description: JPEG, PNG or WebP, max 5 MB each
+          items:
+            type: string
+            format: binary
+
+    UpdatePortfolioRequest:
+      type: object
+      minProperties: 1
+      description: Send at least one field
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 2000
+
+    AddPortfolioImagesRequest:
+      type: object
+      required: [images]
+      properties:
+        images:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: JPEG, PNG or WebP, max 5 MB each
+          items:
+            type: string
+            format: binary
+
+    PortfolioItemResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [item]
+          properties:
+            item:
+              $ref: '#/components/schemas/PortfolioItem'
+
+    PortfolioListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PortfolioItem'
 
     ProviderListResponse:
       type: object
