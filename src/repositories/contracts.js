@@ -2,8 +2,6 @@ import { ContractStatus } from '@prisma/client';
 import prisma from '../config/DBconnection.js';
 import { toPage } from '../utils/pagination.js';
 
-// Created minimal in Phase 3 (accepting an application creates the contract); extended in Phase 4.
-
 // Projections
 const nameUserSelect = { u_id: true, fname: true, lname: true };
 const contactUserSelect = { ...nameUserSelect, phone_num: true, email: true };

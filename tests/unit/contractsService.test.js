@@ -217,7 +217,7 @@ describe('contractsService', () => {
   });
 
   describe('changeContractStatus', () => {
-    it('terminates an active contract and notifies both parties with reason', async () => {
+    it('terminates an active contract and notifies both parties', async () => {
       const active = makeContract();
       const terminated = makeContract({ status: ContractStatus.TERMINATED });
       mockContractRepo.findDetails.mock.mockImplementationOnce(async () => active, 0);
@@ -226,7 +226,6 @@ describe('contractsService', () => {
 
       const res = await contractService.changeContractStatus(adminViewer, 'contract-1', {
         status: ContractStatus.TERMINATED,
-        reason: 'Dispute resolved',
       });
 
       assert.equal(res.contract.status, ContractStatus.TERMINATED);
@@ -237,7 +236,6 @@ describe('contractsService', () => {
       assert.equal(notifs[0].type, NotificationType.POST_STATUS);
       assert.match(notifs[0].message, /Kitchen plumbing/);
       assert.match(notifs[0].message, /TERMINATED/);
-      assert.match(notifs[0].message, /Dispute resolved/);
     });
 
     it('force-completes contract and auto-completes post when no other incomplete contracts exist', async () => {
@@ -348,7 +346,7 @@ describe('contractsService', () => {
       );
     });
 
-    it('notifies provider with reason on REJECTED and client on IN_PROGRESS / SUBMITTED', async () => {
+    it('notifies provider on REJECTED', async () => {
       mockContractRepo.findDetails.mock.mockImplementationOnce(async () => makeContract());
       mockMilestoneRepo.findById.mock.mockImplementationOnce(async () => ({
         m_id: 'ms-2',
@@ -363,7 +361,6 @@ describe('contractsService', () => {
 
       const res = await contractService.changeMilestoneStatus(clientViewer, 'contract-1', 'ms-2', {
         status: MilestoneStatus.REJECTED,
-        reason: 'Pipe still leaks',
       });
 
       assert.equal(res.milestone.status, MilestoneStatus.REJECTED);
@@ -373,7 +370,7 @@ describe('contractsService', () => {
       assert.equal(txArg, mockTx);
       assert.equal(notifArg.recipientId, providerViewer.u_id);
       assert.equal(notifArg.type, NotificationType.MILESTONE_STATUS);
-      assert.match(notifArg.message, /Pipe still leaks/);
+      assert.match(notifArg.message, /rejected/);
       assert.deepEqual(notifArg.attachTo, { model: 'milestone', id: 'ms-2' });
     });
 

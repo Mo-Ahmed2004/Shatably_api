@@ -84,7 +84,6 @@ paths:
               $ref: '#/components/schemas/ContractStatusRequest'
             example:
               status: TERMINATED
-              reason: Both parties agreed to cancel work
       responses:
         '200':
           description: Contract status updated
@@ -398,9 +397,6 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/ContractStatus'
-        reason:
-          type: string
-          maxLength: 500
 
     MilestoneStatusRequest:
       type: object
@@ -408,9 +404,6 @@ components:
       properties:
         status:
           $ref: '#/components/schemas/MilestoneStatus'
-        reason:
-          type: string
-          maxLength: 500
 
     ContractListResponse:
       type: object

@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { ContractStatus, MilestoneStatus } from '@prisma/client';
-import { uuidParams, paginationQuery, statusBody } from './common.js';
+import { uuidParams, paginationQuery } from './common.js';
+
+const statusOnlyBody = (prismaEnum) =>
+  z.object({
+    status: z.enum(Object.values(prismaEnum), {
+      error: `status must be one of: ${Object.values(prismaEnum).join(', ')}`,
+    }),
+  });
 
 // Params
 export const contractIdParams = uuidParams('contractId');
@@ -16,5 +23,5 @@ export const listContractsQuery = paginationQuery.extend({
 });
 
 // Status
-export const contractStatusSchema = statusBody(ContractStatus);
-export const milestoneStatusSchema = statusBody(MilestoneStatus);
+export const contractStatusSchema = statusOnlyBody(ContractStatus);
+export const milestoneStatusSchema = statusOnlyBody(MilestoneStatus);

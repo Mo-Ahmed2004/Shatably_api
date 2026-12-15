@@ -168,7 +168,7 @@ const completePostIfDone = async (post, tx) => {
   return count > 0;
 };
 
-export const changeContractStatus = async (viewer, contractId, { status, reason }) => {
+export const changeContractStatus = async (viewer, contractId, { status }) => {
   const contract = await contractRepo.findDetails(contractId);
   if (!contract) throw new NotFoundError('Contract');
 
@@ -177,8 +177,7 @@ export const changeContractStatus = async (viewer, contractId, { status, reason 
 
   const post = contract.application.jobPost;
   const providerId = contract.application.provider_id;
-  const reasonSuffix = reason ? `: ${reason}` : '';
-  const message = `Contract for '${post.title}' was marked ${status}${reasonSuffix}`;
+  const message = `Contract for '${post.title}' was marked ${status}`;
   const link = `/contracts/${contractId}`;
 
   const updated = await runInTransaction(async (tx) => {
@@ -241,14 +240,13 @@ const MILESTONE_EFFECTS = Object.freeze({
     return { contractStatus: contract.status, payment: null };
   },
 
-  [MilestoneStatus.REJECTED]: async ({ contract, milestone, reason, tx }) => {
+  [MilestoneStatus.REJECTED]: async ({ contract, milestone, tx }) => {
     const post = contract.application.jobPost;
-    const suffix = reason ? `: ${reason}` : '';
     await notify(
       {
         recipientId: contract.application.provider_id,
         type: NotificationType.MILESTONE_STATUS,
-        message: `Milestone '${milestone.title}' for '${post.title}' was rejected${suffix}`,
+        message: `Milestone '${milestone.title}' for '${post.title}' was rejected`,
         link: `/contracts/${contract.c_id}`,
         attachTo: { model: 'milestone', id: milestone.m_id },
       },
@@ -331,7 +329,7 @@ const MILESTONE_EFFECTS = Object.freeze({
   },
 });
 
-export const changeMilestoneStatus = async (viewer, contractId, milestoneId, { status, reason }) => {
+export const changeMilestoneStatus = async (viewer, contractId, milestoneId, { status }) => {
   const contract = await contractRepo.findDetails(contractId);
   if (!contract || !canViewContract(viewer, contract)) {
     throw new NotFoundError('Contract');
@@ -370,7 +368,7 @@ export const changeMilestoneStatus = async (viewer, contractId, milestoneId, { s
 
     const effect = MILESTONE_EFFECTS[status];
     const { contractStatus, payment } = effect
-      ? await effect({ contract, milestone, reason, tx })
+      ? await effect({ contract, milestone, tx })
       : { contractStatus: contract.status, payment: null };
 
     const updatedContract = { ...contract, status: contractStatus };

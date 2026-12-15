@@ -51,24 +51,19 @@ describe('contractValidator', () => {
   });
 
   describe('contractStatusSchema & milestoneStatusSchema', () => {
-    it('accepts valid ContractStatus and optional reason', () => {
+    it('accepts valid ContractStatus and strips unknown fields', () => {
       assert.deepEqual(
-        contractStatusSchema.parse({ status: ContractStatus.TERMINATED, reason: '  Mutual cancel  ' }),
-        { status: ContractStatus.TERMINATED, reason: 'Mutual cancel' }
+        contractStatusSchema.parse({ status: ContractStatus.TERMINATED, reason: 'Mutual cancel' }),
+        { status: ContractStatus.TERMINATED }
       );
       assert.equal(contractStatusSchema.safeParse({ status: 'CANCELLED' }).success, false);
     });
 
-    it('accepts valid MilestoneStatus and rejects unknown values or overlong reason', () => {
+    it('accepts valid MilestoneStatus and rejects unknown values', () => {
       for (const status of Object.values(MilestoneStatus)) {
         assert.equal(milestoneStatusSchema.safeParse({ status }).success, true);
       }
       assert.equal(milestoneStatusSchema.safeParse({ status: 'DONE' }).success, false);
-      assert.equal(
-        milestoneStatusSchema.safeParse({ status: MilestoneStatus.REJECTED, reason: 'x'.repeat(501) })
-          .success,
-        false
-      );
     });
   });
 });
