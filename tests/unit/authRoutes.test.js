@@ -12,6 +12,7 @@ process.env.COOKIE_SAME_SITE = 'strict';
 process.env.CLIENT_URL = 'http://localhost:5173';
 
 const mockRepo = {
+  publicUserSelect: {},
   findUserByEmail: mock.fn(),
   findUserById: mock.fn(),
   findUserProfileById: mock.fn(),
@@ -56,7 +57,7 @@ after(async () => {
 
 describe('Auth HTTP Routes (/api/v1/auth — mocked repository)', () => {
   beforeEach(() => {
-    Object.values(mockRepo).forEach((fn) => fn.mock.resetCalls());
+    Object.values(mockRepo).forEach((fn) => fn.mock?.resetCalls());
     mockEmail.sendPasswordResetEmail.mock.resetCalls();
   });
 

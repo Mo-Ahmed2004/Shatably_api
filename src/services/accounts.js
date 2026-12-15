@@ -40,6 +40,21 @@ export const formatProviderProfile = (provider, explicitType = null) => {
   };
 };
 
+// Flattens a `providerSummarySelect` row (repositories/providers.js) into the small card shown inside
+// applications and invitations: { u_id, fname, lname, city, avg_rating, provider_type, company_name? }.
+export const formatProviderSummary = ({ user, worker, contractingCompany, ...fields }) => ({
+  ...fields,
+  fname: user?.fname ?? null,
+  lname: user?.lname ?? null,
+  city: user?.city ?? null,
+  provider_type: worker ? 'worker' : contractingCompany ? 'contracting_company' : null,
+  ...(contractingCompany ? { company_name: contractingCompany.name } : {}),
+});
+
+// "Fname Lname" from a providerSummarySelect row, for notification messages
+export const providerDisplayName = (provider) =>
+  [provider?.user?.fname, provider?.user?.lname].filter(Boolean).join(' ') || 'A provider';
+
 // Checks
 // Throws 409 when the email or phone number belongs to another account.
 // Pass { excludeUserId } on profile edits so the user's own row doesn't count as a conflict.

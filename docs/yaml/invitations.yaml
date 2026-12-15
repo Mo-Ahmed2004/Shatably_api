@@ -1,0 +1,297 @@
+tags:
+  - name: Invitations
+    description: Clients inviting verified providers to their posts. There is no "accept invitation" endpoint; the invitee accepts by applying to the post.
+
+paths:
+  /api/v1/posts/{postId}/invitations:
+    post:
+      tags: [Invitations]
+      summary: Invite a provider to a post
+      description: |
+        Post owner only, on an OPEN post. The provider must be verified and active (otherwise 404, the same as a hidden provider) and must not have applied or been invited already.
+        Notifies the provider (`NEW_INVITATION`).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PostIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationRequest'
+            example:
+              provider_id: 22222222-2222-4222-8222-222222222222
+              message: We liked your portfolio, would you like to apply?
+      responses:
+        '201':
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSingleResponse'
+        '400':
+          description: Invalid postId or body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Post not found (or not yours), or provider not found / not verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: "`Invitations can only be sent for open posts`, `This provider has already applied to this post` or `This provider has already been invited to this post`"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/invitations:
+    get:
+      tags: [Invitations]
+      summary: List invitations scoped to the viewer
+      description: provider → received; client → sent; admin → all. The scope always wins over the filters.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/InvitationStatus'
+        - name: postId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated invitations, each with the viewer's permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/invitations/{invId}/status:
+    patch:
+      tags: [Invitations]
+      summary: Decline an invitation
+      description: Invitee only, PENDING → DECLINED. ACCEPTED is not allowed here (403); to accept, apply to the post. Notifies the client (`INVITATION_STATUS`, includes `reason`).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationStatusRequest'
+            example:
+              status: DECLINED
+              reason: Fully booked this month
+      responses:
+        '200':
+          description: Invitation declined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationSingleResponse'
+        '400':
+          description: Invalid invId or status payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`Already DECLINED`, an impossible transition, or a concurrent change'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/invitations/{invId}:
+    delete:
+      tags: [Invitations]
+      summary: Cancel a pending invitation
+      description: The client who sent it, while PENDING (the status enum has no CANCELLED value, so the row is deleted).
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InvIdPath'
+      responses:
+        '204':
+          description: Invitation cancelled
+        '400':
+          description: Invalid invId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`Only pending invitations can be cancelled`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    InvIdPath:
+      name: invId
+      in: path
+      required: true
+      description: Invitation UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    InvitationStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED]
+
+    InvitationPermissions:
+      type: object
+      description: UI hints; every action is still enforced by the server
+      required: [canDecline, canCancel, canApply]
+      properties:
+        canDecline:
+          type: boolean
+          description: Invitee, invitation PENDING
+        canCancel:
+          type: boolean
+          description: Client who sent it, invitation PENDING
+        canApply:
+          type: boolean
+          description: Invitee, invitation PENDING and post OPEN (applying accepts the invitation)
+
+    Invitation:
+      type: object
+      required: [inv_id, post_id, provider_id, status]
+      properties:
+        inv_id:
+          type: string
+          format: uuid
+        post_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          format: uuid
+        message:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        jobPost:
+          allOf:
+            - $ref: '#/components/schemas/JobPostSummary'
+            - type: object
+              properties:
+                client:
+                  type: object
+                  nullable: true
+                  properties:
+                    u_id:
+                      type: string
+                      format: uuid
+                    fname:
+                      type: string
+                    lname:
+                      type: string
+        provider:
+          $ref: '#/components/schemas/ProviderSummary'
+
+    InvitationWithPermissions:
+      allOf:
+        - $ref: '#/components/schemas/Invitation'
+        - type: object
+          required: [permissions]
+          properties:
+            permissions:
+              $ref: '#/components/schemas/InvitationPermissions'
+
+    CreateInvitationRequest:
+      type: object
+      required: [provider_id]
+      properties:
+        provider_id:
+          type: string
+          format: uuid
+        message:
+          type: string
+          maxLength: 1000
+
+    InvitationStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional; included in the client's notification
+
+    InvitationListResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [items, meta]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/InvitationWithPermissions'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    InvitationSingleResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          required: [invitation]
+          properties:
+            invitation:
+              $ref: '#/components/schemas/InvitationWithPermissions'

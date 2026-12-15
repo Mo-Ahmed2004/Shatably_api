@@ -26,14 +26,14 @@ after(async () => {
 });
 
 describe('Swagger / OpenAPI documentation', () => {
-  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all 9 auth routes', () => {
+  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all auth, users, providers, posts, applications, invitations, and contracts routes', () => {
     const spec = swaggerJsdoc({ ...swaggerOptions, failOnErrors: true });
 
     assert.equal(spec.openapi, '3.0.0');
     assert.ok(spec.components?.securitySchemes?.cookieAuth);
     assert.ok(spec.components?.securitySchemes?.refreshCookieAuth);
 
-    const expectedAuthRoutes = [
+    const expectedRoutes = [
       ['post', '/api/v1/auth/signup/client'],
       ['post', '/api/v1/auth/signup/provider'],
       ['post', '/api/v1/auth/login'],
@@ -43,9 +43,42 @@ describe('Swagger / OpenAPI documentation', () => {
       ['post', '/api/v1/auth/request-password-reset'],
       ['post', '/api/v1/auth/reset-password'],
       ['post', '/api/v1/auth/change-password'],
+      ['patch', '/api/v1/users/me'],
+      ['get', '/api/v1/users'],
+      ['get', '/api/v1/users/{userId}'],
+      ['patch', '/api/v1/users/{userId}/status'],
+      ['get', '/api/v1/providers'],
+      ['get', '/api/v1/providers/{providerId}'],
+      ['patch', '/api/v1/providers/me'],
+      ['post', '/api/v1/providers/me/docs'],
+      ['delete', '/api/v1/providers/me/docs/{docId}'],
+      ['get', '/api/v1/providers/{providerId}/docs'],
+      ['get', '/api/v1/providers/{providerId}/docs/{docId}/file'],
+      ['patch', '/api/v1/providers/{providerId}/doc-status'],
+      ['get', '/api/v1/posts'],
+      ['post', '/api/v1/posts'],
+      ['get', '/api/v1/posts/recommended'],
+      ['get', '/api/v1/posts/{postId}'],
+      ['patch', '/api/v1/posts/{postId}'],
+      ['patch', '/api/v1/posts/{postId}/status'],
+      ['post', '/api/v1/posts/{postId}/photos'],
+      ['delete', '/api/v1/posts/{postId}/photos/{photoId}'],
+      ['post', '/api/v1/posts/{postId}/applications'],
+      ['post', '/api/v1/posts/{postId}/invitations'],
+      ['get', '/api/v1/applications'],
+      ['get', '/api/v1/applications/{appId}'],
+      ['patch', '/api/v1/applications/{appId}'],
+      ['patch', '/api/v1/applications/{appId}/status'],
+      ['get', '/api/v1/invitations'],
+      ['patch', '/api/v1/invitations/{invId}/status'],
+      ['delete', '/api/v1/invitations/{invId}'],
+      ['get', '/api/v1/contracts'],
+      ['get', '/api/v1/contracts/{contractId}'],
+      ['patch', '/api/v1/contracts/{contractId}/status'],
+      ['patch', '/api/v1/contracts/{contractId}/milestones/{milestoneId}/status'],
     ];
 
-    for (const [method, path] of expectedAuthRoutes) {
+    for (const [method, path] of expectedRoutes) {
       const operation = spec.paths?.[path]?.[method];
       assert.ok(operation, `Missing ${method.toUpperCase()} OpenAPI definition for ${path}`);
       assert.ok(operation.responses, `Missing responses for ${path}`);

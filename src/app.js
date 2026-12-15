@@ -8,6 +8,12 @@ import { AppError } from './utils/customError.js';
 import errorHandler from './middlewares/errorHandlingMiddleware.js';
 import openApiSpecification from './config/Swagger.js';
 import authRouter from './routes/auth.js';
+import userRouter from './routes/users.js';
+import providerRouter from './routes/providers.js';
+import postRouter from './routes/posts.js';
+import invitationRouter from './routes/invitations.js';
+import applicationRouter from './routes/applications.js';
+import contractRouter from './routes/contracts.js';
 
 //Initialise Express
 const app = express();
@@ -30,8 +36,14 @@ app.use(cookieParser());
 app.get('/api-docs.json', (req, res) => res.json(openApiSpecification));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
 
-//Bussiness routes 
+//Business routes
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/users', userRouter);
+app.use('/api/v1/providers', providerRouter);
+app.use('/api/v1/posts', postRouter);
+app.use('/api/v1/invitations', invitationRouter);
+app.use('/api/v1/applications', applicationRouter);
+app.use('/api/v1/contracts', contractRouter);
 
 
 //Catch-All

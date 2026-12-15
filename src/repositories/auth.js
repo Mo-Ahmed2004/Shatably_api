@@ -1,6 +1,6 @@
 import prisma from '../config/DBconnection.js';
 
-const publicUserSelect = {
+export const publicUserSelect = {
   u_id: true,
   fname: true,
   lname: true,
@@ -34,12 +34,14 @@ export const findUserProfileById = (u_id) => {
     where: { u_id },
     select: {
       ...publicUserSelect,
+      created_at: true,
       admin: { select: { role: true } },
       client: { select: { u_id: true } },
       provider: {
         select: {
           description: true,
           doc_status: true,
+          avg_rating: true,
           trades: { select: { trade: true } },
           worker: {
             select: { hourly_rate: true, availability: true, experience: true },
@@ -55,9 +57,14 @@ export const findUserProfileById = (u_id) => {
 
 // excludeUserId: ignore this user's own row (profile edits need "taken by someone ELSE")
 export const findUserByEmailOrPhone = (email, phone_num, excludeUserId = null) => {
+  const or = [];
+  if (email) or.push({ email });
+  if (phone_num) or.push({ phone_num });
+  if (or.length === 0) return Promise.resolve(null);
+
   return prisma.user.findFirst({
     where: {
-      OR: [{ email }, { phone_num }],
+      OR: or,
       ...(excludeUserId && { NOT: { u_id: excludeUserId } }),
     },
     select: { email: true, phone_num: true },
