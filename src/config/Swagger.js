@@ -1,6 +1,10 @@
 import swaggerJsdoc from 'swagger-jsdoc';
 
-const serverUrl = process.env.SERVER_URL || `http://localhost:${Number(process.env.PORT) || 3000}`;
+const serverUrl =
+  process.env.SERVER_URL ||
+  (process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : `http://localhost:${Number(process.env.PORT) || 3000}`);
 
 export const swaggerOptions = {
   definition: {

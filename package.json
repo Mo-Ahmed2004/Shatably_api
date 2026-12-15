@@ -16,6 +16,7 @@
     "test:watch": "node --experimental-test-module-mocks --test --watch \"tests/unit/**/*.test.js\"",
     "test:coverage": "node --experimental-test-module-mocks --experimental-test-coverage --test \"tests/unit/**/*.test.js\"",
     "docs:build": "node .github/scripts/build-swagger-pages.mjs dist/docs",
+    "vercel-build": "npm run prisma:generate",
     "prisma:generate": "npx prisma generate",
     "prisma:migrate": "npx prisma migrate dev",
     "prisma:deploy": "npx prisma migrate deploy",
@@ -24,6 +25,9 @@
   },
   "keywords": [],
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
