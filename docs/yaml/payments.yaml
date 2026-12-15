@@ -1,0 +1,332 @@
+tags:
+  - name: Payments
+    description: |
+      Proof-of-payment tracking and admin verification for completed milestones.
+      The client pays everything (milestone amount + platform fee) to the platform and uploads a proof image; an admin verifies the proof, and the platform pays the provider outside the app.
+      Payments are created automatically when a milestone becomes `COMPLETED` (no endpoint creates payments directly).
+
+paths:
+  /api/v1/payments:
+    get:
+      tags: [Payments]
+      summary: List payments scoped to the viewer
+      description: |
+        - **Client**: payments on own contracts (can see status, amounts, `hasProof`, and `canUploadProof` / `canViewProof`).
+        - **Provider**: payments on own contracts, read-only (status and amounts only; never sees proof paths or proof images).
+        - **Admin**: all payments across the platform (Payments verification tab).
+        The viewer's scope always wins over query filters. `fee_percent`, `fee_amount`, `total_amount`, and `milestone.amount` are formatted as 2-decimal strings.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Filter by payment status
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+        - name: contractId
+          in: query
+          required: false
+          description: Filter by contract UUID (within the viewer's scope)
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated list of payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentListResponse'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/payments/{paymentId}/verification:
+    post:
+      tags: [Payments]
+      summary: Upload proof-of-payment image (Client)
+      description: |
+        Contract client uploads one proof-of-payment image (JPEG, PNG, or WebP, max 5 MB) in the `proof` field.
+        Only allowed while the payment status is `UNPAID` or `REJECTED`; transitions the payment to `PENDING_VERIFICATION`.
+        Re-uploading replaces the previous private proof object after the database update succeeds.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [proof]
+              properties:
+                proof:
+                  type: string
+                  format: binary
+                  description: Proof-of-payment image (JPEG, PNG, or WebP; max 5 MB)
+      responses:
+        '200':
+          description: Payment proof uploaded and payment moved to PENDING_VERIFICATION
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: Invalid paymentId UUID, missing proof image, unsupported MIME type, or file exceeds 5 MB
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Payment is not in UNPAID or REJECTED status, or status changed concurrently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      tags: [Payments]
+      summary: Download or preview payment proof image (Client owner, Admin)
+      description: |
+        Issues a `302` redirect to a short-lived presigned Neon Object Storage URL valid for `STORAGE_SIGNED_URL_TTL_SECONDS` seconds.
+        Only the contract's client and admins may access the proof; providers receive `403` at the route level and non-owning clients receive `404`.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+      responses:
+        '302':
+          description: Redirect to a short-lived presigned private storage URL
+          headers:
+            Location:
+              description: Presigned Neon Object Storage URL valid for STORAGE_SIGNED_URL_TTL_SECONDS seconds
+              schema:
+                type: string
+                format: uri
+        '400':
+          description: Invalid paymentId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/payments/{paymentId}/status:
+    patch:
+      tags: [Payments]
+      summary: Approve or reject a payment (Admin)
+      description: |
+        Moderators and super admins verify payment proofs:
+        - `PENDING_VERIFICATION → COMPLETED`: sets `approved_by_admin_id`, notifies client (verified) and provider (payment received; platform will pay milestone amount).
+        - `PENDING_VERIFICATION → REJECTED`: requires `reason`, notifies client to upload a new proof.
+        - `COMPLETED → REJECTED`: admin correction, requires `reason`, clears `approved_by_admin_id`, and notifies both client and provider.
+      security:
+        - cookieAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PaymentIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentStatusRequest'
+            examples:
+              approve:
+                summary: Approve submitted payment
+                value:
+                  status: COMPLETED
+              reject:
+                summary: Reject payment with reason
+                value:
+                  status: REJECTED
+                  reason: Receipt amount does not match total due
+      responses:
+        '200':
+          description: Payment status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          description: Invalid paymentId UUID, invalid status, or missing reason when rejecting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Invalid or no-op payment transition, or concurrent payment status change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    PaymentIdPath:
+      name: paymentId
+      in: path
+      required: true
+      description: Payment UUID
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    PaymentPermissions:
+      type: object
+      required: [canUploadProof, canViewProof, allowedStatuses]
+      properties:
+        canUploadProof:
+          type: boolean
+          description: True only for the contract client when status is UNPAID or REJECTED
+          example: true
+        canViewProof:
+          type: boolean
+          description: True only for the contract client or an admin when a proof image exists (always false for providers)
+          example: false
+        allowedStatuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentStatus'
+          description: Statuses the current viewer can transition this payment to
+          example: []
+
+    PaymentListItem:
+      type: object
+      required:
+        - p_id
+        - status
+        - created_at
+        - fee_percent
+        - fee_amount
+        - total_amount
+        - hasProof
+        - contract_id
+        - post
+        - milestone
+        - permissions
+      properties:
+        p_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        created_at:
+          type: string
+          format: date-time
+        fee_percent:
+          type: string
+          description: Frozen platform fee percentage as a 2-decimal string
+          example: '10.00'
+        fee_amount:
+          type: string
+          description: Computed platform fee as a 2-decimal string
+          example: '400.00'
+        total_amount:
+          type: string
+          description: Computed total due from client (milestone amount + fee_amount) as a 2-decimal string
+          example: '4400.00'
+        hasProof:
+          type: boolean
+          description: Whether a proof image has been uploaded (raw storage key is never exposed)
+          example: true
+        contract_id:
+          type: string
+          format: uuid
+          nullable: true
+        post:
+          type: object
+          required: [post_id, title]
+          properties:
+            post_id:
+              type: string
+              format: uuid
+            title:
+              type: string
+              example: Kitchen plumbing renovation
+        milestone:
+          type: object
+          required: [m_id, title, amount]
+          properties:
+            m_id:
+              type: string
+              format: uuid
+            title:
+              type: string
+              example: Rough-in
+            amount:
+              type: string
+              description: Milestone amount (provider payout) as a 2-decimal string
+              example: '4000.00'
+        permissions:
+          $ref: '#/components/schemas/PaymentPermissions'
+
+    PaymentStatusRequest:
+      type: object
+      required: [status]
+      description: A non-empty `reason` is required when `status` is `REJECTED`.
+      properties:
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+          example: COMPLETED
+        reason:
+          type: string
+          maxLength: 500
+          description: Required when status is REJECTED
+          example: Transfer reference is unreadable
+
+    PaymentListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PaymentListItem'
+            meta:
+              $ref: '#/components/schemas/PageMeta'
+
+    PaymentResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            payment:
+              $ref: '#/components/schemas/PaymentListItem'
