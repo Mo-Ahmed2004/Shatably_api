@@ -1,11 +1,7 @@
-import { ContractStatus, PaymentStatus } from '@prisma/client';
+import { ContractStatus } from '@prisma/client';
 import { ACTORS, ROLES } from '../utils/constants.js';
 import { allowedNextStatuses } from './transitions.js';
-
-const UPLOADABLE_PAYMENT_STATUSES = Object.freeze([
-  PaymentStatus.UNPAID,
-  PaymentStatus.REJECTED,
-]);
+import { paymentPermissions } from './payments.js';
 
 // Relationship
 export const relationToContract = (viewer, contract) => {
@@ -31,11 +27,17 @@ export const contractScopeFor = (viewer) => {
 export const milestonePermissions = (viewer, contract, milestone) => {
   const rel = relationToContract(viewer, contract);
   const isActive = contract?.status === ContractStatus.ACTIVE;
+  const paymentView = milestone?.payment
+    ? {
+        status: milestone.payment.status,
+        verification_img: milestone.payment.verification_img ?? null,
+        milestone: { application: contract?.application },
+      }
+    : null;
 
   return {
     allowedStatuses: isActive ? allowedNextStatuses('milestone', milestone?.status, rel) : [],
-    canUploadPayment:
-      rel === ACTORS.CLIENT && UPLOADABLE_PAYMENT_STATUSES.includes(milestone?.payment?.status),
+    canUploadPayment: paymentView ? paymentPermissions(viewer, paymentView).canUploadProof : false,
   };
 };
 
