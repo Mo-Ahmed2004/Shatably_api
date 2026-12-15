@@ -39,6 +39,10 @@ const mockInvitationRepo = {
   listProviderIdsForPost: mock.fn(),
 };
 
+const mockContractRepo = {
+  existsBetween: mock.fn(),
+};
+
 const mockStorage = {
   saveFile: mock.fn(),
   deleteFile: mock.fn(),
@@ -61,6 +65,7 @@ before(async () => {
   mock.module('../../src/repositories/posts.js', { exports: mockPostRepo });
   mock.module('../../src/repositories/applications.js', { exports: mockApplicationRepo });
   mock.module('../../src/repositories/invitations.js', { exports: mockInvitationRepo });
+  mock.module('../../src/repositories/contracts.js', { exports: mockContractRepo });
   mock.module('../../src/repositories/transaction.js', { exports: mockTransaction });
   mock.module('../../src/services/notifications.js', { exports: mockNotifications });
   mock.module('../../src/utils/storage.js', { exports: mockStorage });
@@ -101,7 +106,7 @@ describe('providersService', () => {
 
   beforeEach(() => {
     Object.values(mockProviderRepo).forEach((fn) => fn.mock?.resetCalls());
-    [mockPostRepo, mockApplicationRepo, mockInvitationRepo].forEach((group) =>
+    [mockPostRepo, mockApplicationRepo, mockInvitationRepo, mockContractRepo].forEach((group) =>
       Object.values(group).forEach((fn) => fn.mock.resetCalls())
     );
     Object.values(mockStorage).forEach((fn) => fn.mock.resetCalls());
@@ -138,14 +143,39 @@ describe('providersService', () => {
       );
 
       mockProviderRepo.findProfileById.mock.mockImplementationOnce(async () => makeProviderRecord());
+      mockContractRepo.existsBetween.mock.mockImplementationOnce(async () => false);
       const view = await providerService.getProvider(clientViewer, 'prov-1');
       assert.equal('email' in view.provider, false);
+      assert.equal('phone_num' in view.provider, false);
+      assert.deepEqual(mockContractRepo.existsBetween.mock.calls[0].arguments, ['client-1', 'prov-1']);
       assert.deepEqual(view.permissions, {
         canEdit: false,
         canVerify: false,
         canViewDocs: false,
         canInvite: false,
       });
+    });
+
+    it('shows contact info to a client who shares a contract with the provider', async () => {
+      mockProviderRepo.findProfileById.mock.mockImplementationOnce(async () => makeProviderRecord());
+      mockContractRepo.existsBetween.mock.mockImplementationOnce(async () => true);
+
+      const view = await providerService.getProvider(clientViewer, 'prov-1');
+      assert.equal(view.provider.email, 'mona@example.com');
+      assert.equal(view.provider.phone_num, '01198765432');
+      assert.deepEqual(mockContractRepo.existsBetween.mock.calls[0].arguments, ['client-1', 'prov-1']);
+    });
+
+    it('skips contract lookup when admin or self views the provider profile', async () => {
+      mockProviderRepo.findProfileById.mock.mockImplementationOnce(async () => makeProviderRecord());
+      const adminView = await providerService.getProvider(adminViewer, 'prov-1');
+      assert.equal(adminView.provider.email, 'mona@example.com');
+      assert.equal(mockContractRepo.existsBetween.mock.callCount(), 0);
+
+      mockProviderRepo.findProfileById.mock.mockImplementationOnce(async () => makeProviderRecord());
+      const selfView = await providerService.getProvider(providerViewer, 'prov-1');
+      assert.equal(selfView.provider.phone_num, '01198765432');
+      assert.equal(mockContractRepo.existsBetween.mock.callCount(), 0);
     });
   });
 
