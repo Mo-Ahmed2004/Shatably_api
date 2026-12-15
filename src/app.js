@@ -32,6 +32,15 @@ app.use(
 app.use(express.json());
 app.use(cookieParser());
 
+//Health Check
+app.get(['/', '/health'], (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    service: 'shatably-api',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 //Swagger UI & OpenAPI JSON
 app.get('/api-docs.json', (req, res) => res.json(openApiSpecification));
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpecification));
