@@ -27,6 +27,11 @@ export const PLATFORM_FEE_PERCENT = Number(process.env.PLATFORM_FEE_PERCENT) || 
 export const RECOMMENDED_POSTS_LIMIT = 20;
 export const PORTFOLIO_PREVIEW_LIMIT = 3; // items embedded in GET /providers/:providerId
 
+// Admin reports (GET /admin/reports/:type)
+export const REPORT_TYPES = Object.freeze(['users', 'posts', 'contracts', 'payments']);
+export const REPORT_FORMATS = Object.freeze({ JSON: 'json', CSV: 'csv' });
+export const REPORT_MAX_ROWS = 5000;
+
 // Pagination
 export const PAGINATION = Object.freeze({
   DEFAULT_LIMIT: 20,

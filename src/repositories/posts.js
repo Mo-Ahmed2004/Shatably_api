@@ -1,5 +1,6 @@
 import { JobPostStatus } from '@prisma/client';
 import prisma from '../config/DBconnection.js';
+import { createdBetween } from '../utils/dateRange.js';
 import { toPage } from '../utils/pagination.js';
 
 // Projections
@@ -31,6 +32,8 @@ export const list = async ({
   minBudget,
   maxBudget,
   q,
+  createdFrom,
+  createdTo,
   sort,
   page,
   limit,
@@ -46,6 +49,7 @@ export const list = async ({
   }
   if (minBudget !== undefined) conditions.push({ budget: { gte: minBudget } });
   if (maxBudget !== undefined) conditions.push({ budget: { lte: maxBudget } });
+  if (createdFrom || createdTo) conditions.push(createdBetween(createdFrom, createdTo));
   if (q) {
     conditions.push({
       OR: [

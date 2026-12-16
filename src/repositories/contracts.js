@@ -1,5 +1,6 @@
 import { ContractStatus } from '@prisma/client';
 import prisma from '../config/DBconnection.js';
+import { createdBetween } from '../utils/dateRange.js';
 import { toPage } from '../utils/pagination.js';
 
 // Projections
@@ -10,6 +11,7 @@ const contractListInclude = {
   application: {
     select: {
       app_id: true,
+      bid: true,
       provider_id: true,
       jobPost: {
         select: {
@@ -66,9 +68,18 @@ const contractDetailsInclude = {
 export const findDetails = (c_id, db = prisma) =>
   db.contract.findUnique({ where: { c_id }, include: contractDetailsInclude });
 
-export const list = async ({ clientId, providerId, status, page, limit }) => {
+export const list = async ({
+  clientId,
+  providerId,
+  status,
+  createdFrom,
+  createdTo,
+  page,
+  limit,
+}) => {
   const where = {
     ...(status && { status }),
+    ...createdBetween(createdFrom, createdTo),
     ...((clientId || providerId) && {
       application: {
         ...(providerId && { provider_id: providerId }),
