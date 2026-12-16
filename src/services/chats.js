@@ -5,6 +5,7 @@ import * as applicationRepo from '../repositories/applications.js';
 import * as invitationRepo from '../repositories/invitations.js';
 import * as notificationRepo from '../repositories/notifications.js';
 import { runInTransaction } from '../repositories/transaction.js';
+import { displayName } from './accounts.js';
 import { notify } from './notifications.js';
 import {
   canViewChat,
@@ -25,8 +26,6 @@ const NO_RELATIONSHIP_MESSAGE =
 const CLOSED_CHAT_MESSAGE = 'This conversation is closed';
 
 // Formatting
-const displayName = (user) => [user?.fname, user?.lname].filter(Boolean).join(' ');
-
 const formatCounterpart = (counterpart) => {
   if (!counterpart?.u_id) return null;
   return {

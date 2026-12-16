@@ -770,7 +770,7 @@ Amounts are computed, not stored: `fee_amount = amount × fee_percent / 100`, `t
 | `GET /payments` | any | **Scoped** (client: on own contracts; provider: on own contracts, read-only; admin: all = Payments tab). Filter `status`. Each item includes `milestone.amount` and the computed `fee_amount` and `total_amount`. |
 | `POST /payments/:paymentId/verification` | client | Contract owner only. Upload one image. Status must be `UNPAID` or `REJECTED` → `PENDING_VERIFICATION` (`system` transition). Notify admins? Not needed: the admin tab lists `PENDING_VERIFICATION`. |
 | `GET /payments/:paymentId/verification` | client (own) / admin | `302` redirect to a short-lived presigned URL for the private Neon object. |
-| `PATCH /payments/:paymentId/status` | admin | `COMPLETED` / `REJECTED` via `transitions.payment`. Set `approved_by_admin_id`. Notify client (approved / rejected with `reason`). On `COMPLETED`, also notify provider that the payment was received and the platform will pay them. |
+| `PATCH /payments/:paymentId/status` | admin | `COMPLETED` / `REJECTED` via `transitions.payment`. Set `approved_by_admin_id` and, from Phase 8, `paid_at` (cleared again if the payment is later rejected). Notify client (approved / rejected with `reason`). On `COMPLETED`, also notify provider that the payment was received and the platform will pay them. |
 
 ### 7.8 Reviews: `/reviews`
 
@@ -810,7 +810,7 @@ Put the rating recompute in **one** function (`reviewService.recomputeProviderRa
 | `GET /admin/admins` | super admin | List admins with roles. |
 | `POST /admin/admins` | super admin | Create `User` + `Admin { role }` in one nested create (reuse `buildUserData` / `assertUserIsNew` from auth, so move them to a shared helper or export them). |
 | `PATCH /admin/admins/:adminId/role` | super admin | Change role. A super admin can't demote themselves if they're the last super admin (count check → 409). |
-| `GET /admin/stats` | super admin | `?from&to`. Counts of users by role and status, posts by status, applications and acceptance rate, contracts by status, completed payments + total platform fees, average rating, pending docs. All in `repositories/stats.js` with `groupBy` / `count` / `aggregate`. |
+| `GET /admin/stats` | super admin | `?from&to`. Counts of users by role and status, posts by status, applications and acceptance rate, contracts by status, payments by status, average rating, pending docs. Financial stats: total collected, provider payouts, total and outstanding platform revenue (the fees), average revenue per milestone / contract / month, average contract value, and a month-by-month breakdown by `payments.paid_at`, calculated by stored procedures in the database. Queries in `repositories/stats.js`. |
 | `GET /admin/reports/:type` | super admin | `type ∈ users \| posts \| contracts \| payments`, `?from&to&format=json\|csv`. Reuses the same repo queries as stats/lists. CSV is built in the controller (HTTP concern). |
 
 **The admin dashboard tabs reuse the shared endpoints:**

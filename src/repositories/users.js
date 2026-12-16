@@ -1,6 +1,7 @@
 import { AdminRole, UserStatus } from '@prisma/client';
 import prisma from '../config/DBconnection.js';
 import { ROLES } from '../utils/constants.js';
+import { createdBetween } from '../utils/dateRange.js';
 import { toPage } from '../utils/pagination.js';
 import { publicUserSelect } from './auth.js';
 
@@ -27,10 +28,11 @@ export const findById = (u_id, db = prisma) =>
     select: userWithRolesSelect,
   });
 
-export const list = async ({ role, status, q, page, limit }) => {
+export const list = async ({ role, status, q, createdFrom, createdTo, page, limit }) => {
   const where = {
     ...(role ? roleFilter(role) : {}),
     ...(status ? { status } : {}),
+    ...createdBetween(createdFrom, createdTo),
     ...(q
       ? {
           OR: [

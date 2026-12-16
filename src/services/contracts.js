@@ -9,6 +9,7 @@ import * as milestoneRepo from '../repositories/milestones.js';
 import * as paymentRepo from '../repositories/payments.js';
 import * as postRepo from '../repositories/posts.js';
 import { runInTransaction } from '../repositories/transaction.js';
+import { displayName } from './accounts.js';
 import { notify, notifyMany } from './notifications.js';
 import { formatReview } from './reviews.js';
 import {
@@ -29,8 +30,6 @@ import logger from '../utils/logger.js';
 const contractLogger = logger.child({ layer: 'service', module: 'contracts' });
 
 // Formatting
-const displayName = (user) => [user?.fname, user?.lname].filter(Boolean).join(' ');
-
 const formatParty = (user, role, { includeContact = false } = {}) => {
   if (!user) return null;
   return {

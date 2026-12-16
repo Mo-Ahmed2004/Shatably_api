@@ -4,6 +4,8 @@ import { toPage, pageMeta } from '../../src/utils/pagination.js';
 import { pick } from '../../src/utils/object.js';
 import { milestonesSumToBid, milestonesDueAfterStart } from '../../src/utils/milestones.js';
 import { feeAmount, totalAmount, formatMoney } from '../../src/utils/money.js';
+import { createdBetween } from '../../src/utils/dateRange.js';
+import { toCsv } from '../../src/utils/csv.js';
 
 describe('shared utils', () => {
   describe('pagination', () => {
@@ -19,6 +21,52 @@ describe('shared utils', () => {
 
     it('pageMeta handles total = 0', () => {
       assert.deepEqual(pageMeta({ page: 1, limit: 20 }, 0), { page: 1, limit: 20, total: 0, pages: 0 });
+    });
+  });
+
+  describe('createdBetween', () => {
+    const from = new Date('2026-11-01');
+    const to = new Date('2026-11-30');
+
+    it('builds a created_at filter from whichever dates are given', () => {
+      assert.deepEqual(createdBetween(from, to), { created_at: { gte: from, lte: to } });
+      assert.deepEqual(createdBetween(from, undefined), { created_at: { gte: from } });
+      assert.deepEqual(createdBetween(null, to), { created_at: { lte: to } });
+      assert.deepEqual(createdBetween(undefined, null), {});
+    });
+  });
+
+  describe('toCsv', () => {
+    // Every file starts with a byte order mark; the rest is what these tests check
+    const csv = (columns, rows) => {
+      const text = toCsv(columns, rows);
+      assert.equal(text.charAt(0), '\uFEFF');
+      return text.slice(1);
+    };
+
+    it('writes a header and one line per row, in column order', () => {
+      const date = new Date('2026-11-12T10:00:00Z');
+      const rows = [{ b: 2, a: 1, ignored: 'x' }, { a: 'حمام', b: date }];
+      assert.equal(csv(['a', 'b'], rows), 'a,b\r\n1,2\r\nحمام,2026-11-12T10:00:00.000Z\r\n');
+      assert.equal(csv(['a', 'b'], []), 'a,b\r\n');
+    });
+
+    it('quotes commas, quotes and line breaks, and leaves null and undefined empty', () => {
+      const rows = [{ a: 'Kitchen, full', b: 'the "big" one' }, { a: 'two\nlines', b: null }, {}];
+      assert.equal(
+        csv(['a', 'b'], rows),
+        'a,b\r\n"Kitchen, full","the ""big"" one"\r\n"two\nlines",\r\n,\r\n'
+      );
+    });
+
+    it('stops user text from running as a spreadsheet formula, but keeps numbers and phones', () => {
+      const cell = (value) => csv(['a'], [{ a: value }]).split('\r\n')[1];
+      assert.equal(cell('=1+1'), "'=1+1");
+      assert.equal(cell('@SUM(A1)'), "'@SUM(A1)");
+      assert.equal(cell('-cmd'), "'-cmd");
+      assert.equal(cell('=HYPERLINK("x","y")'), '"\'=HYPERLINK(""x"",""y"")"');
+      assert.equal(cell('+201012345678'), '+201012345678');
+      assert.equal(cell('-12.50'), '-12.50');
     });
   });
 

@@ -222,12 +222,14 @@ export const reviewPayment = async (viewer, paymentId, { status, reason }) => {
   const amount = formatMoney(milestone.amount);
   const total = formatMoney(totalAmount(milestone.amount, payment.fee_percent));
   const approvedByAdminId = status === PaymentStatus.COMPLETED ? viewer.u_id : null;
+  // Financial stats count revenue by this date; a correction (COMPLETED -> REJECTED) clears it
+  const paidAt = status === PaymentStatus.COMPLETED ? new Date() : null;
 
   await runInTransaction(async (tx) => {
     const { count } = await paymentRepo.reviewGuarded(
       paymentId,
       from,
-      { status, approved_by_admin_id: approvedByAdminId },
+      { status, approved_by_admin_id: approvedByAdminId, paid_at: paidAt },
       tx
     );
 

@@ -51,9 +51,11 @@ export const formatProviderSummary = ({ user, worker, contractingCompany, ...fie
   ...(contractingCompany ? { company_name: contractingCompany.name } : {}),
 });
 
-// "Fname Lname" from a providerSummarySelect row, for notification messages
-export const providerDisplayName = (provider) =>
-  [provider?.user?.fname, provider?.user?.lname].filter(Boolean).join(' ') || 'A provider';
+// "Fname Lname" from any row that selects both names
+export const displayName = (user) => [user?.fname, user?.lname].filter(Boolean).join(' ');
+
+// Same, from a providerSummarySelect row, for notification messages
+export const providerDisplayName = (provider) => displayName(provider?.user) || 'A provider';
 
 // Checks
 // Throws 409 when the email or phone number belongs to another account.

@@ -132,6 +132,7 @@ Keep database queries clean, readable, and predictable:
    - Define reusable `select` objects (such as `publicUserSelect` in `src/repositories/auth.js`) so sensitive fields (`password`, token hashes) are never returned to callers.
 3. **Avoid over-complexity:**
    - Do **not** use raw SQL (`$queryRaw` / `$executeRaw`) or deeply convoluted dynamic query builders unless a concrete performance/capability limitation makes standard Prisma impossible.
+   - **Exception (course requirement):** the financial stats stored procedures in [Phase 8](phases/phase-8-admin.md#3-schema--stored-procedures). Create them in a migration, and call them from `repositories/stats.js` with the tagged `$queryRaw` template only.
    - Keep query shaping helpers small and clear inside the repository file.
 
 ---
