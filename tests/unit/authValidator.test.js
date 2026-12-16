@@ -13,7 +13,7 @@ const baseUser = {
   fname: 'Ahmed',
   lname: 'Ali',
   email: 'ahmed@example.com',
-  phone_num: '01012345678',
+  phone_num: '+201012345678',
   password: 'Password123!',
   city: 'Cairo',
 };
@@ -53,14 +53,25 @@ describe('authValidator', () => {
       assert.ok(fields.includes('password'));
     });
 
-    it('accepts international phone numbers with leading +', () => {
-      const result = clientSignupSchema.safeParse({
-        ...baseUser,
-        phone_num: '+201012345678',
-      });
+    it('enforces strict Egyptian +20 mobile phone numbers and rejects numbers without +20', () => {
+      for (const validPhone of ['+201012345678', '+201112345678', '+201212345678', '+201512345678']) {
+        const ok = clientSignupSchema.safeParse({ ...baseUser, phone_num: ` ${validPhone} ` });
+        assert.equal(ok.success, true, validPhone);
+        assert.equal(ok.data.phone_num, validPhone);
+      }
 
-      assert.equal(result.success, true);
-      assert.equal(result.data.phone_num, '+201012345678');
+      for (const badPhone of [
+        '01012345678',
+        '201012345678',
+        '+2001012345678',
+        '+201312345678',
+        '+20101234567',
+        '+2010123456789',
+        '+966501234567',
+      ]) {
+        const bad = clientSignupSchema.safeParse({ ...baseUser, phone_num: badPhone });
+        assert.equal(bad.success, false, `Expected ${badPhone} to be rejected`);
+      }
     });
   });
 

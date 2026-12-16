@@ -16,7 +16,7 @@ const validAdmin = {
   fname: ' Mona ',
   lname: 'Adel',
   email: 'Mona@Example.com',
-  phone_num: '01012345678',
+  phone_num: '+201012345678',
   city: 'Cairo',
   password: 'Password123!',
   role: AdminRole.MODERATOR,
@@ -84,7 +84,9 @@ describe('adminValidator', () => {
         messages(createAdminSchema.safeParse({ ...validAdmin, [field]: value }));
 
       assert.deepEqual(errorFor('email', 'nope'), ['Please provide a valid email address']);
-      assert.deepEqual(errorFor('phone_num', '12'), ['Please provide a valid phone number']);
+      assert.deepEqual(errorFor('phone_num', '01012345678'), [
+        'Please provide a valid Egyptian phone number starting with +20 (e.g. +201012345678)',
+      ]);
       assert.deepEqual(errorFor('password', 'short'), ['Password must be at least 8 characters']);
       const roleMessage = ['role must be one of: SUPER_ADMIN, MODERATOR'];
       assert.deepEqual(errorFor('role', 'OWNER'), roleMessage);

@@ -5,7 +5,7 @@ import { runInTransaction } from '../repositories/transaction.js';
 import * as authService from './auth.js';
 import { assertUserIsNew, resolveUserRole } from './accounts.js';
 import { notify } from './notifications.js';
-import { assertCanChangeUserStatus } from '../policies/users.js';
+import { assertCanChangeUserStatus, userScopeFor } from '../policies/users.js';
 import { assertTransition } from '../policies/transitions.js';
 import { ACTORS, ADMIN_ROLES, ROLES } from '../utils/constants.js';
 import { AppError, NotFoundError } from '../utils/customError.js';
@@ -29,7 +29,7 @@ const formatUser = (user) => {
 
 // Queries
 export const listUsers = async (viewer, query) => {
-  const { items, total } = await userRepo.list(query);
+  const { items, total } = await userRepo.list({ ...query, ...userScopeFor(viewer) });
   return {
     items: items.map(formatUser),
     meta: pageMeta(query, total),

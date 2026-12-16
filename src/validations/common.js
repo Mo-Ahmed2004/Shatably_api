@@ -17,7 +17,10 @@ export const passwordField = z
 export const phoneField = z
   .string()
   .trim()
-  .regex(/^\+?[0-9]{8,15}$/, 'Please provide a valid phone number');
+  .regex(
+    /^\+201[0125][0-9]{8}$/,
+    'Please provide a valid Egyptian phone number starting with +20 (e.g. +201012345678)'
+  );
 
 export const requiredText = (label, max = 100) =>
   z

@@ -209,7 +209,7 @@ components:
         phone_num:
           type: string
           description: Present on contract details (`GET /contracts/:contractId`)
-          example: '01198765432'
+          example: '+201198765432'
         email:
           type: string
           format: email

@@ -42,7 +42,7 @@ paths:
     get:
       tags: [Users]
       summary: List users (Admin)
-      description: Paginated list of users for the admin Users tab with optional role, status, and search filters.
+      description: Paginated list of users for the admin Users tab (excluding the requesting admin's own account), with optional role, status, and search filters.
       security:
         - cookieAuth: []
       parameters:
@@ -189,8 +189,8 @@ components:
           example: ahmed@example.com
         phone_num:
           type: string
-          pattern: '^\+?[0-9]{8,15}$'
-          example: '01012345678'
+          pattern: '^\+201[0125][0-9]{8}$'
+          example: '+201012345678'
         city:
           type: string
           minLength: 1

@@ -44,7 +44,7 @@ const newAdmin = {
   fname: 'Mona',
   lname: 'Adel',
   email: 'mona@example.com',
-  phone_num: '01012345678',
+  phone_num: '+201012345678',
   city: 'Cairo',
   password: 'Password123!',
   role: ADMIN_ROLES.MODERATOR,

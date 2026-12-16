@@ -158,7 +158,7 @@ describe('Phase 8 Admin integration (admins, stats & reports)', () => {
       fname: 'Mona',
       lname: 'Phase8',
       email: `mona${TEST_EMAIL_DOMAIN}`,
-      phone_num: '01098000004',
+      phone_num: '+201098000004',
       city: 'Cairo',
       password: PASSWORD,
       role: MODERATOR,

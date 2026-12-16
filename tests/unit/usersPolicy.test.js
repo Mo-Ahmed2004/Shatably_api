@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROLES, ADMIN_ROLES } from '../../src/utils/constants.js';
-import { relationToUser, assertCanChangeUserStatus } from '../../src/policies/users.js';
+import {
+  relationToUser,
+  assertCanChangeUserStatus,
+  userScopeFor,
+} from '../../src/policies/users.js';
 
 describe('usersPolicy', () => {
   const superAdmin = { u_id: 'admin-super', role: ROLES.ADMIN, adminRole: ADMIN_ROLES.SUPER_ADMIN };
@@ -35,5 +39,10 @@ describe('usersPolicy', () => {
   it('allows super admin to change a moderator and moderator to change a client', () => {
     assert.doesNotThrow(() => assertCanChangeUserStatus(superAdmin, targetModerator));
     assert.doesNotThrow(() => assertCanChangeUserStatus(moderator, targetClient));
+  });
+
+  it('scopes user listing to exclude the requesting admin account', () => {
+    assert.deepEqual(userScopeFor(superAdmin), { excludeUserId: 'admin-super' });
+    assert.deepEqual(userScopeFor(moderator), { excludeUserId: 'admin-mod' });
   });
 });

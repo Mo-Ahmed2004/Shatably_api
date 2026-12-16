@@ -111,6 +111,11 @@ describe('usersService', () => {
       }));
 
       const res = await userService.listUsers(superAdmin, { page: 1, limit: 20 });
+      assert.deepEqual(mockUserRepo.list.mock.calls[0].arguments[0], {
+        page: 1,
+        limit: 20,
+        excludeUserId: 'admin-1',
+      });
       assert.equal(res.items[0].role, ROLES.ADMIN);
       assert.equal(res.items[0].admin_role, ADMIN_ROLES.MODERATOR);
       assert.deepEqual(res.meta, { page: 1, limit: 20, total: 1, pages: 1 });

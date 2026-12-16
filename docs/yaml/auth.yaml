@@ -74,7 +74,7 @@ paths:
                   fname: Mona
                   lname: Hassan
                   email: mona@example.com
-                  phone_num: '01198765432'
+                  phone_num: '+201198765432'
                   password: secret123
                   city: Giza
                   description: Electrician with 10 years of experience in residential projects.
@@ -88,7 +88,7 @@ paths:
                   fname: Omar
                   lname: Saeed
                   email: omar@buildco.com
-                  phone_num: '01234567890'
+                  phone_num: '+201234567890'
                   password: secret123
                   city: Alexandria
                   description: Full finishing and renovation company.
@@ -516,8 +516,8 @@ components:
           example: ahmed@example.com
         phone_num:
           type: string
-          pattern: '^\+?[0-9]{8,15}$'
-          example: '01012345678'
+          pattern: '^\+201[0125][0-9]{8}$'
+          example: '+201012345678'
         password:
           type: string
           format: password
@@ -695,7 +695,7 @@ components:
           example: ahmed@example.com
         phone_num:
           type: string
-          example: '01012345678'
+          example: '+201012345678'
         city:
           type: string
           example: Cairo

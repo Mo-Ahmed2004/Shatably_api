@@ -28,8 +28,18 @@ export const findById = (u_id, db = prisma) =>
     select: userWithRolesSelect,
   });
 
-export const list = async ({ role, status, q, createdFrom, createdTo, page, limit }) => {
+export const list = async ({
+  excludeUserId,
+  role,
+  status,
+  q,
+  createdFrom,
+  createdTo,
+  page,
+  limit,
+}) => {
   const where = {
+    ...(excludeUserId ? { u_id: { not: excludeUserId } } : {}),
     ...(role ? roleFilter(role) : {}),
     ...(status ? { status } : {}),
     ...createdBetween(createdFrom, createdTo),

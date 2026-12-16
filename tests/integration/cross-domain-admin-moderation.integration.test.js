@@ -393,7 +393,18 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
     );
     assert.equal(modReviews.items.some((r) => r.r_id === abusiveReview.r_id), true);
 
-    // 6. Users Tab: Moderator suspends Flagged User -> ACCOUNT_STATUS notification + refresh revoked
+    // 6. Users Tab: Moderator & Super Admin never see themselves in GET /users, and Moderator suspends Flagged User
+    const modUsersList = await expectData(await api('/users?limit=100', modCookie));
+    assert.equal(
+      modUsersList.items.some((u) => u.u_id === moderator.u_id),
+      false
+    );
+    const superUsersList = await expectData(await api('/users?limit=100', superCookie));
+    assert.equal(
+      superUsersList.items.some((u) => u.u_id === superAdmin.u_id),
+      false
+    );
+
     await expectData(
       await api(`/users/${flaggedUser.u_id}/status`, modCookie, {
         method: 'PATCH',

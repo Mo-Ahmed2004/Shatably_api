@@ -64,6 +64,20 @@ describe('Cross-Domain Integration — Client & Provider User Stories', () => {
     const { user: client } = await expectData(clientSignupRes, 201);
     const clientCookie = toCookieHeader(clientSignupRes);
 
+    // Same Egyptian phone number without +20 prefix is rejected by validation (400)
+    const noPrefixSignupRes = await api('/auth/signup/client', '', {
+      method: 'POST',
+      json: {
+        fname: 'Duplicate',
+        lname: 'NoPrefix',
+        email: `cp1-noprefix${TEST_EMAIL_DOMAIN}`,
+        phone_num: '01099100002',
+        password: DEFAULT_PASSWORD,
+        city: 'Cairo',
+      },
+    });
+    assert.equal(noPrefixSignupRes.status, 400);
+
     const providerSignupRes = await api('/auth/signup/provider', '', {
       method: 'POST',
       json: {

@@ -19,3 +19,6 @@ export const assertCanChangeUserStatus = (viewer, target) => {
     throw new AppError('Only super admins can change an admin account status', 403);
   }
 };
+
+// List scope
+export const userScopeFor = (viewer) => ({ excludeUserId: viewer.u_id });

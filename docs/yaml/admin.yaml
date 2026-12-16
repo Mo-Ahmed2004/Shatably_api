@@ -43,7 +43,7 @@ paths:
               fname: Mona
               lname: Adel
               email: mona@example.com
-              phone_num: '01012345678'
+              phone_num: '+201012345678'
               city: Cairo
               password: secret123
               role: MODERATOR
@@ -281,7 +281,7 @@ components:
           example: mona@example.com
         phone_num:
           type: string
-          example: '01012345678'
+          example: '+201012345678'
         status:
           $ref: '#/components/schemas/UserStatus'
         created_at:

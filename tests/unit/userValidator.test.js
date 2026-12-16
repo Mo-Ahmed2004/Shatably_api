@@ -35,8 +35,11 @@ describe('userValidator', () => {
       assert.equal(res.data.city, 'Cairo');
     });
 
-    it('validates phone_num regex', () => {
+    it('validates strict Egyptian +20 phone_num regex', () => {
       assert.equal(updateMeSchema.safeParse({ phone_num: '+201012345678' }).success, true);
+      assert.equal(updateMeSchema.safeParse({ phone_num: '+201512345678' }).success, true);
+      assert.equal(updateMeSchema.safeParse({ phone_num: '01012345678' }).success, false);
+      assert.equal(updateMeSchema.safeParse({ phone_num: '+2001012345678' }).success, false);
       assert.equal(updateMeSchema.safeParse({ phone_num: 'abc' }).success, false);
       assert.equal(updateMeSchema.safeParse({ phone_num: '12345' }).success, false);
     });
