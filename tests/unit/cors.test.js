@@ -105,3 +105,4 @@ describe('CORS configuration', () => {
     assert.equal(res.status, 200);
   });
 });
+

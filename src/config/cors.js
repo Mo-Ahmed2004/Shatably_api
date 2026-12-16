@@ -36,3 +36,4 @@ export function createCorsOptions(env = process.env) {
 const corsMiddleware = cors(createCorsOptions());
 
 export default corsMiddleware;
+
