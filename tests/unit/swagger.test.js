@@ -26,7 +26,7 @@ after(async () => {
 });
 
 describe('Swagger / OpenAPI documentation', () => {
-  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all auth, users, providers, posts, applications, invitations, contracts, payments, reviews, portfolio, notifications, and chats routes', () => {
+  it('parses docs/yaml/**/*.yaml with failOnErrors and documents all auth, users, providers, posts, applications, invitations, contracts, payments, reviews, portfolio, notifications, chats, and admin routes', () => {
     const spec = swaggerJsdoc({ ...swaggerOptions, failOnErrors: true });
 
     assert.equal(spec.openapi, '3.0.0');
@@ -98,6 +98,11 @@ describe('Swagger / OpenAPI documentation', () => {
       ['get', '/api/v1/chats/{chatId}/messages'],
       ['post', '/api/v1/chats/{chatId}/messages'],
       ['patch', '/api/v1/chats/{chatId}/read'],
+      ['get', '/api/v1/admin/admins'],
+      ['post', '/api/v1/admin/admins'],
+      ['patch', '/api/v1/admin/admins/{adminId}/role'],
+      ['get', '/api/v1/admin/stats'],
+      ['get', '/api/v1/admin/reports/{type}'],
     ];
 
     for (const [method, path] of expectedRoutes) {

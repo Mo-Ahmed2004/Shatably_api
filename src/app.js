@@ -18,6 +18,7 @@ import paymentRouter from './routes/payments.js';
 import reviewRouter from './routes/reviews.js';
 import notificationRouter from './routes/notifications.js';
 import chatRouter from './routes/chats.js';
+import adminRouter from './routes/admin.js';
 
 //Initialise Express
 const app = express();
@@ -61,6 +62,7 @@ app.use('/api/v1/payments', paymentRouter);
 app.use('/api/v1/reviews', reviewRouter);
 app.use('/api/v1/notifications', notificationRouter);
 app.use('/api/v1/chats', chatRouter);
+app.use('/api/v1/admin', adminRouter);
 
 
 //Catch-All

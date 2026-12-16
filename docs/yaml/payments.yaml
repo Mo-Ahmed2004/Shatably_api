@@ -139,9 +139,9 @@ paths:
       summary: Approve or reject a payment (Admin)
       description: |
         Moderators and super admins verify payment proofs:
-        - `PENDING_VERIFICATION → COMPLETED`: sets `approved_by_admin_id`, notifies client (verified) and provider (payment received; platform will pay milestone amount).
+        - `PENDING_VERIFICATION → COMPLETED`: sets `approved_by_admin_id` and `paid_at` (the date revenue is counted on), notifies client (verified) and provider (payment received; platform will pay milestone amount).
         - `PENDING_VERIFICATION → REJECTED`: requires `reason`, notifies client to upload a new proof.
-        - `COMPLETED → REJECTED`: admin correction, requires `reason`, clears `approved_by_admin_id`, and notifies both client and provider.
+        - `COMPLETED → REJECTED`: admin correction, requires `reason`, clears `approved_by_admin_id` and `paid_at`, and notifies both client and provider.
       security:
         - cookieAuth: []
       parameters:

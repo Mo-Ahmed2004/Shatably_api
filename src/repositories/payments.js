@@ -1,5 +1,6 @@
 import { PaymentStatus } from '@prisma/client';
 import prisma from '../config/DBconnection.js';
+import { createdBetween } from '../utils/dateRange.js';
 import { toPage } from '../utils/pagination.js';
 
 // Projections
@@ -28,13 +29,22 @@ export const findById = (p_id, db = prisma) =>
 export const findByMilestoneIds = (milestoneIds, db = prisma) =>
   db.payment.findMany({ where: { milestone_id: { in: milestoneIds } } });
 
-export const list = async ({ clientId, providerId, status, contractId, page, limit }) => {
+export const list = async ({
+  clientId,
+  providerId,
+  status,
+  contractId,
+  createdFrom,
+  createdTo,
+  page,
+  limit,
+}) => {
   const applicationFilter = {};
   if (clientId) applicationFilter.jobPost = { posted_by: clientId };
   if (providerId) applicationFilter.provider_id = providerId;
   if (contractId) applicationFilter.contract = { c_id: contractId };
 
-  const where = {};
+  const where = createdBetween(createdFrom, createdTo);
   if (status) where.status = status;
   if (Object.keys(applicationFilter).length > 0) {
     where.milestone = { application: applicationFilter };
@@ -63,8 +73,13 @@ export const setProofGuarded = (p_id, fromStatuses, verification_img, db = prism
     data: { verification_img, status: PaymentStatus.PENDING_VERIFICATION },
   });
 
-export const reviewGuarded = (p_id, from, { status, approved_by_admin_id }, db = prisma) =>
+export const reviewGuarded = (
+  p_id,
+  from,
+  { status, approved_by_admin_id, paid_at },
+  db = prisma
+) =>
   db.payment.updateMany({
     where: { p_id, status: from },
-    data: { status, approved_by_admin_id },
+    data: { status, approved_by_admin_id, paid_at },
   });

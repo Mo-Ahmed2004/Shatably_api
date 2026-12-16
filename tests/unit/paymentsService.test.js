@@ -271,7 +271,7 @@ describe('paymentsService', () => {
   });
 
   describe('reviewPayment', () => {
-    it('approves PENDING_VERIFICATION, sets approved_by_admin_id, and notifies both client and provider in tx', async () => {
+    it('approves PENDING_VERIFICATION, sets approved_by_admin_id and paid_at, and notifies both client and provider in tx', async () => {
       mockPaymentRepo.findById.mock.mockImplementationOnce(async () =>
         makePayment({
           status: PaymentStatus.PENDING_VERIFICATION,
@@ -285,10 +285,13 @@ describe('paymentsService', () => {
       });
 
       assert.equal(res.payment.status, PaymentStatus.COMPLETED);
+      const { paid_at } = mockPaymentRepo.reviewGuarded.mock.calls[0].arguments[2];
+      assert.ok(paid_at instanceof Date);
+      assert.ok(Math.abs(Date.now() - paid_at) < 5000);
       assert.deepEqual(mockPaymentRepo.reviewGuarded.mock.calls[0].arguments, [
         'pay-1',
         PaymentStatus.PENDING_VERIFICATION,
-        { status: PaymentStatus.COMPLETED, approved_by_admin_id: admin.u_id },
+        { status: PaymentStatus.COMPLETED, approved_by_admin_id: admin.u_id, paid_at },
         fakeTx,
       ]);
 
@@ -324,13 +327,14 @@ describe('paymentsService', () => {
 
       assert.equal(res.payment.status, PaymentStatus.REJECTED);
       assert.equal(mockPaymentRepo.reviewGuarded.mock.calls[0].arguments[2].approved_by_admin_id, null);
+      assert.equal(mockPaymentRepo.reviewGuarded.mock.calls[0].arguments[2].paid_at, null);
       assert.equal(mockNotifications.notify.mock.callCount(), 1);
       const [clientNoti] = mockNotifications.notify.mock.calls[0].arguments;
       assert.equal(clientNoti.recipientId, client.u_id);
       assert.match(clientNoti.message, /Wrong transfer amount/);
     });
 
-    it('notifies both client and provider when rejecting a previously COMPLETED payment (admin correction)', async () => {
+    it('clears paid_at and notifies both parties when rejecting a COMPLETED payment (admin correction)', async () => {
       mockPaymentRepo.findById.mock.mockImplementationOnce(async () =>
         makePayment({
           status: PaymentStatus.COMPLETED,
@@ -345,6 +349,7 @@ describe('paymentsService', () => {
         reason: 'Bank transfer bounced',
       });
 
+      assert.equal(mockPaymentRepo.reviewGuarded.mock.calls[0].arguments[2].paid_at, null);
       assert.equal(mockNotifications.notify.mock.callCount(), 2);
       assert.equal(mockNotifications.notify.mock.calls[0].arguments[0].recipientId, client.u_id);
       assert.equal(mockNotifications.notify.mock.calls[1].arguments[0].recipientId, provider.u_id);

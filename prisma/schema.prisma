@@ -356,6 +356,7 @@ model Payment {
   approved_by_admin_id String?       @db.Uuid
   status               PaymentStatus @default(UNPAID)
   created_at           DateTime      @default(now())
+  paid_at              DateTime? // when an admin verified it; null unless status is COMPLETED
 
   milestone       Milestone     @relation(fields: [milestone_id], references: [m_id], onDelete: Restrict)
   notification    Notification? @relation(fields: [noti_id], references: [notification_id], onDelete: SetNull)
