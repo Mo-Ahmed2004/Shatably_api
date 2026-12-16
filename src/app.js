@@ -7,6 +7,7 @@ import logger from './utils/logger.js';
 import { AppError } from './utils/customError.js';
 import errorHandler from './middlewares/errorHandlingMiddleware.js';
 import openApiSpecification from './config/Swagger.js';
+import corsMiddleware from './config/cors.js';
 import authRouter from './routes/auth.js';
 import userRouter from './routes/users.js';
 import providerRouter from './routes/providers.js';
@@ -34,6 +35,7 @@ app.use(
     },
   })
 );
+app.use(corsMiddleware);
 app.use(express.json());
 app.use(cookieParser());
 
