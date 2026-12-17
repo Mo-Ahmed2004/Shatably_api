@@ -248,6 +248,21 @@ const MILESTONE_EFFECTS = Object.freeze({
     return { contractStatus: contract.status, payment: null };
   },
 
+  [MilestoneStatus.REJECTED]: async ({ contract, milestone, tx }) => {
+    const post = contract.application.jobPost;
+    await notify(
+      {
+        recipientId: contract.application.provider_id,
+        type: NotificationType.MILESTONE_STATUS,
+        message: `Milestone '${milestone.title}' for '${post.title}' was rejected`,
+        link: `/contracts/${contract.c_id}`,
+        attachTo: { model: 'milestone', id: milestone.m_id },
+      },
+      tx
+    );
+    return { contractStatus: contract.status, payment: null };
+  },
+
   [MilestoneStatus.COMPLETED]: async ({ contract, milestone, tx }) => {
     const appId = contract.app_id ?? contract.application.app_id;
     const post = contract.application.jobPost;
