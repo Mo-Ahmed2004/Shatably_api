@@ -55,16 +55,34 @@ describe('adminValidator', () => {
   describe('reports', () => {
     it('reportParams lists the allowed types in its message', () => {
       assert.deepEqual(reportParams.parse({ type: 'payments' }), { type: 'payments' });
+      assert.deepEqual(reportParams.parse({ type: 'trades' }), { type: 'trades' });
+      assert.deepEqual(reportParams.parse({ type: 'provider-performance' }), {
+        type: 'provider-performance',
+      });
       assert.deepEqual(messages(reportParams.safeParse({ type: 'reviews' })), [
-        'type must be one of: users, posts, contracts, payments',
+        'type must be one of: users, posts, contracts, payments, trades, provider-performance',
       ]);
     });
 
-    it('reportQuery defaults to json and keeps the date rules', () => {
+    it('reportQuery defaults to json, validates sortBy/order, and keeps the date rules', () => {
       assert.deepEqual(reportQuery.parse({}), { format: 'json' });
       assert.equal(reportQuery.parse({ format: 'csv' }).format, 'csv');
+      assert.deepEqual(reportQuery.parse({ sortBy: 'avg_bid', order: 'asc' }), {
+        format: 'json',
+        sortBy: 'avg_bid',
+        order: 'asc',
+      });
+      assert.deepEqual(reportQuery.parse({ sortBy: 'win_rate_pct', order: 'desc' }), {
+        format: 'json',
+        sortBy: 'win_rate_pct',
+        order: 'desc',
+      });
       assert.deepEqual(messages(reportQuery.safeParse({ format: 'pdf' })), [
         'format must be one of: json, csv',
+      ]);
+      assert.equal(reportQuery.safeParse({ sortBy: 'unknown_col' }).success, false);
+      assert.deepEqual(messages(reportQuery.safeParse({ order: 'up' })), [
+        'order must be one of: asc, desc',
       ]);
       const reversed = reportQuery.safeParse({ from: '2026-12-31', to: '2026-12-30' });
       assert.deepEqual(messages(reversed), ['to must be on or after from']);

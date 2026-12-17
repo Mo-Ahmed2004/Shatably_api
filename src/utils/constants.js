@@ -28,8 +28,45 @@ export const RECOMMENDED_POSTS_LIMIT = 20;
 export const PORTFOLIO_PREVIEW_LIMIT = 3; // items embedded in GET /providers/:providerId
 
 // Admin reports (GET /admin/reports/:type)
-export const REPORT_TYPES = Object.freeze(['users', 'posts', 'contracts', 'payments']);
+export const REPORT_TYPES = Object.freeze([
+  'users',
+  'posts',
+  'contracts',
+  'payments',
+  'trades',
+  'provider-performance',
+]);
+export const DETAILED_REPORT_TYPES = Object.freeze(['trades', 'provider-performance']);
 export const REPORT_FORMATS = Object.freeze({ JSON: 'json', CSV: 'csv' });
+export const REPORT_SORT_ORDERS = Object.freeze({ ASC: 'asc', DESC: 'desc' });
+export const REPORT_SORT_FIELDS = Object.freeze({
+  trades: Object.freeze([
+    'trade',
+    'total_posts',
+    'total_applications',
+    'total_contracts',
+    'min_budget',
+    'max_budget',
+    'avg_bid',
+  ]),
+  'provider-performance': Object.freeze([
+    'provider_name',
+    'city',
+    'avg_rating',
+    'total_applications',
+    'accepted_applications',
+    'win_rate_pct',
+    'completion_rate_pct',
+    'avg_accepted_bid',
+  ]),
+});
+export const REPORT_DEFAULT_SORT = Object.freeze({
+  trades: Object.freeze({ sortBy: 'total_posts', order: REPORT_SORT_ORDERS.DESC }),
+  'provider-performance': Object.freeze({
+    sortBy: 'accepted_applications',
+    order: REPORT_SORT_ORDERS.DESC,
+  }),
+});
 export const REPORT_MAX_ROWS = 5000;
 
 // Pagination

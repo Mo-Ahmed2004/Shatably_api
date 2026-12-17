@@ -69,6 +69,8 @@ const ALL_ROUTES = [
   [`/admins/${adminId}`, { method: 'DELETE' }],
   ['/stats', {}],
   ['/reports/payments', {}],
+  ['/reports/trades', {}],
+  ['/reports/provider-performance', {}],
 ];
 
 const expectEveryRoute = async (status, options) => {
@@ -210,6 +212,33 @@ describe('Admin HTTP Routes (/api/v1/admin)', () => {
         noDates.headers.get('content-disposition'),
         'attachment; filename=payments-report.csv'
       );
+    });
+
+    it('GET /reports/trades and /reports/provider-performance validate and pass sortBy & order', async () => {
+      assert.equal((await request('/reports/trades?sortBy=bad_col')).status, 400);
+      assert.equal((await request('/reports/trades?order=sideways')).status, 400);
+
+      mockStatsService.getReport.mock.mockImplementationOnce(async () => ({
+        columns: ['trade', 'total_posts'],
+        rows: [{ trade: 'PLUMBING', total_posts: 5 }],
+      }));
+      const tradesRes = await request('/reports/trades?sortBy=avg_bid&order=asc');
+      assert.equal(tradesRes.status, 200);
+      const [, tradesType, tradesQuery] = mockStatsService.getReport.mock.calls[0].arguments;
+      assert.equal(tradesType, 'trades');
+      assert.equal(tradesQuery.sortBy, 'avg_bid');
+      assert.equal(tradesQuery.order, 'asc');
+
+      mockStatsService.getReport.mock.mockImplementationOnce(async () => ({
+        columns: ['provider_name', 'win_rate_pct'],
+        rows: [{ provider_name: 'Ahmed Hassan', win_rate_pct: '50.00' }],
+      }));
+      const provRes = await request('/reports/provider-performance?sortBy=win_rate_pct&order=desc');
+      assert.equal(provRes.status, 200);
+      const [, provType, provQuery] = mockStatsService.getReport.mock.calls[1].arguments;
+      assert.equal(provType, 'provider-performance');
+      assert.equal(provQuery.sortBy, 'win_rate_pct');
+      assert.equal(provQuery.order, 'desc');
     });
   });
 });
