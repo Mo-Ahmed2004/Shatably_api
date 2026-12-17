@@ -12,7 +12,12 @@ import * as postRepo from '../repositories/posts.js';
 import * as contractRepo from '../repositories/contracts.js';
 import * as paymentRepo from '../repositories/payments.js';
 import { displayName, resolveUserRole } from './accounts.js';
-import { REPORT_MAX_ROWS } from '../utils/constants.js';
+import {
+  DETAILED_REPORT_TYPES,
+  REPORT_DEFAULT_SORT,
+  REPORT_MAX_ROWS,
+  REPORT_SORT_FIELDS,
+} from '../utils/constants.js';
 import { AppError } from '../utils/customError.js';
 import { feeAmount, totalAmount, formatMoney } from '../utils/money.js';
 import logger from '../utils/logger.js';
@@ -155,6 +160,25 @@ const REPORT_COLUMNS = Object.freeze({
     created_at: (payment) => payment.created_at,
     paid_at: (payment) => payment.paid_at,
   },
+  trades: {
+    trade: (row) => row.trade,
+    total_posts: (row) => row.total_posts,
+    total_applications: (row) => row.total_applications,
+    total_contracts: (row) => row.total_contracts,
+    min_budget: (row) => moneyOrNull(row.min_budget),
+    max_budget: (row) => moneyOrNull(row.max_budget),
+    avg_bid: (row) => moneyOrNull(row.avg_bid),
+  },
+  'provider-performance': {
+    provider_name: (row) => row.provider_name,
+    city: (row) => row.city,
+    avg_rating: (row) => moneyOrNull(row.avg_rating),
+    total_applications: (row) => row.total_applications,
+    accepted_applications: (row) => row.accepted_applications,
+    win_rate_pct: (row) => moneyOrNull(row.win_rate_pct),
+    completion_rate_pct: (row) => moneyOrNull(row.completion_rate_pct),
+    avg_accepted_bid: (row) => moneyOrNull(row.avg_accepted_bid),
+  },
 });
 
 const REPORT_REPOS = Object.freeze({
@@ -164,13 +188,45 @@ const REPORT_REPOS = Object.freeze({
   payments: paymentRepo,
 });
 
-export const getReport = async (viewer, type, { from, to }) => {
-  const { items, total } = await REPORT_REPOS[type].list({
-    createdFrom: from,
-    createdTo: to,
-    page: 1,
-    limit: REPORT_MAX_ROWS,
-  });
+const DETAILED_REPORT_FETCHERS = Object.freeze({
+  trades: statsRepo.tradeReport,
+  'provider-performance': statsRepo.providerPerformanceReport,
+});
+
+const resolveDetailedSort = (type, { sortBy, order }) => {
+  const allowedFields = REPORT_SORT_FIELDS[type];
+  if (sortBy && !allowedFields.includes(sortBy)) {
+    throw new AppError(`sortBy for ${type} must be one of: ${allowedFields.join(', ')}`, 400);
+  }
+  const defaults = REPORT_DEFAULT_SORT[type];
+  return {
+    sortBy: sortBy ?? defaults.sortBy,
+    order: order ?? defaults.order,
+  };
+};
+
+export const getReport = async (viewer, type, { from, to, sortBy, order } = {}) => {
+  let items;
+  let total;
+
+  if (DETAILED_REPORT_FETCHERS[type]) {
+    const sort = resolveDetailedSort(type, { sortBy, order });
+    items = await DETAILED_REPORT_FETCHERS[type]({ from, to, ...sort });
+    total = items.length;
+  } else {
+    if (sortBy !== undefined || order !== undefined) {
+      throw new AppError(
+        `Sorting is only supported for detailed reports: ${DETAILED_REPORT_TYPES.join(', ')}`,
+        400
+      );
+    }
+    ({ items, total } = await REPORT_REPOS[type].list({
+      createdFrom: from,
+      createdTo: to,
+      page: 1,
+      limit: REPORT_MAX_ROWS,
+    }));
+  }
 
   if (total > REPORT_MAX_ROWS) {
     statsLogger.warn({ adminId: viewer.u_id, type, from, to, total }, 'Report blocked: too many rows');
@@ -179,7 +235,10 @@ export const getReport = async (viewer, type, { from, to }) => {
 
   const entries = Object.entries(REPORT_COLUMNS[type]);
   // Reports contain personal and financial data, so each export is logged
-  statsLogger.info({ adminId: viewer.u_id, type, from, to, rows: total }, 'Admin report generated');
+  statsLogger.info(
+    { adminId: viewer.u_id, type, from, to, sortBy, order, rows: total },
+    'Admin report generated'
+  );
 
   return {
     columns: entries.map(([column]) => column),

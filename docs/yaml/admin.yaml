@@ -225,14 +225,17 @@ paths:
   /api/v1/admin/reports/{type}:
     get:
       tags: [Admin]
-      summary: Export a report as JSON or CSV (Super admin)
+      summary: Export a tabular or detailed statistical report as JSON or CSV (Super admin)
       description: |
-        Lists the users, posts, contracts or payments created in the period, newest first, one flat row each. At most 5000 rows.
+        Returns flat entity lists or grouped statistical tables created in the period, at most 5000 rows:
         - **`users`**: `user_id`, `first_name`, `last_name`, `email`, `phone_num`, `city`, `role`, `admin_role`, `status`, `created_at`
         - **`posts`**: `post_id`, `title`, `client`, `property_type`, `location`, `trades`, `budget`, `status`, `created_at`
         - **`contracts`**: `contract_id`, `post_title`, `client`, `provider`, `value`, `milestones_completed`, `milestones_total`, `status`, `created_at`
         - **`payments`**: `payment_id`, `contract_id`, `post_title`, `milestone`, `amount`, `fee_percent`, `fee`, `total`, `status`, `created_at`, `paid_at`
+        - **`trades`** *(detailed grouped & sortable statistical report)*: `trade`, `total_posts`, `total_applications`, `total_contracts`, `min_budget`, `max_budget`, `avg_bid` (default sort: `total_posts` `desc`)
+        - **`provider-performance`** *(detailed grouped & sortable statistical report)*: `provider_name`, `city`, `avg_rating`, `total_applications`, `accepted_applications`, `win_rate_pct`, `completion_rate_pct`, `avg_accepted_bid` (default sort: `accepted_applications` `desc`)
 
+        `sortBy` and `order` are supported only for `trades` and `provider-performance`.
         The CSV is UTF-8 with a byte order mark, so Excel shows Arabic text correctly. Text that Excel would run as a formula starts with `'`.
       security:
         - cookieAuth: []
@@ -240,10 +243,10 @@ paths:
         - name: type
           in: path
           required: true
-          description: What to export
+          description: Report type to generate
           schema:
             type: string
-            enum: [users, posts, contracts, payments]
+            enum: [users, posts, contracts, payments, trades, provider-performance]
         - $ref: '#/components/parameters/PeriodFrom'
         - $ref: '#/components/parameters/PeriodTo'
         - name: format
@@ -254,6 +257,37 @@ paths:
             type: string
             enum: [json, csv]
             default: json
+        - name: sortBy
+          in: query
+          required: false
+          description: |
+            Sort column (supported only for `trades` and `provider-performance`).
+            - `trades`: `trade`, `total_posts`, `total_applications`, `total_contracts`, `min_budget`, `max_budget`, `avg_bid`
+            - `provider-performance`: `provider_name`, `city`, `avg_rating`, `total_applications`, `accepted_applications`, `win_rate_pct`, `completion_rate_pct`, `avg_accepted_bid`
+          schema:
+            type: string
+            enum:
+              - trade
+              - total_posts
+              - total_applications
+              - total_contracts
+              - min_budget
+              - max_budget
+              - avg_bid
+              - provider_name
+              - city
+              - avg_rating
+              - accepted_applications
+              - win_rate_pct
+              - completion_rate_pct
+              - avg_accepted_bid
+        - name: order
+          in: query
+          required: false
+          description: Sort direction (supported only for `trades` and `provider-performance`, defaults to `desc`)
+          schema:
+            type: string
+            enum: [asc, desc]
       responses:
         '200':
           description: The report, as JSON or as a CSV file download
@@ -274,7 +308,7 @@ paths:
                 payment_id,contract_id,post_title,milestone,amount,fee_percent,fee,total,status,created_at,paid_at
                 7c9e6679-7425-40de-944b-e07fc1f90ae7,9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d,"Kitchen, full renovation",Tiling,4000.00,10.00,400.00,4400.00,COMPLETED,2026-11-12T10:00:00.000Z,2026-11-14T09:30:00.000Z
         '400':
-          description: Invalid type, date or format, or more than 5000 rows in the period
+          description: Invalid type, date, format, or sort parameters, or more than 5000 rows in the period
           content:
             application/json:
               schema:

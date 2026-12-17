@@ -11,7 +11,9 @@ import {
   UserStatus,
   trade_types,
 } from '@prisma/client';
-import { REPORT_MAX_ROWS, REPORT_TYPES, ROLES } from '../../src/utils/constants.js';
+import { REPORT_MAX_ROWS, ROLES } from '../../src/utils/constants.js';
+
+const FLAT_REPORT_TYPES = ['users', 'posts', 'contracts', 'payments'];
 
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
@@ -25,17 +27,19 @@ const mockStatsRepo = {
   paymentsByStatus: mock.fn(),
   financialSummary: mock.fn(),
   monthlyRevenue: mock.fn(),
+  tradeReport: mock.fn(),
+  providerPerformanceReport: mock.fn(),
   averagePublishedRating: mock.fn(),
   pendingDocsCount: mock.fn(),
 };
 
-const listMocks = Object.fromEntries(REPORT_TYPES.map((type) => [type, mock.fn()]));
+const listMocks = Object.fromEntries(FLAT_REPORT_TYPES.map((type) => [type, mock.fn()]));
 
 let statsService;
 
 before(async () => {
   mock.module('../../src/repositories/stats.js', { exports: mockStatsRepo });
-  REPORT_TYPES.forEach((type) =>
+  FLAT_REPORT_TYPES.forEach((type) =>
     mock.module(`../../src/repositories/${type}.js`, { exports: { list: listMocks[type] } })
   );
 
@@ -68,6 +72,8 @@ const mockEmptyPlatform = () => {
   returns(mockStatsRepo.paymentsByStatus, []);
   returns(mockStatsRepo.financialSummary, emptySummary);
   returns(mockStatsRepo.monthlyRevenue, []);
+  returns(mockStatsRepo.tradeReport, []);
+  returns(mockStatsRepo.providerPerformanceReport, []);
   returns(mockStatsRepo.averagePublishedRating, { _avg: { rating: null }, _count: 0 });
   returns(mockStatsRepo.pendingDocsCount, 0);
 };
@@ -142,7 +148,12 @@ describe('statsService', () => {
 
       const stats = await statsService.getStats({ from, to });
 
-      const { pendingDocsCount, ...periodQueries } = mockStatsRepo;
+      const {
+        pendingDocsCount,
+        tradeReport: _tradeReport,
+        providerPerformanceReport: _providerPerformanceReport,
+        ...periodQueries
+      } = mockStatsRepo;
       Object.entries(periodQueries).forEach(([name, fn]) => {
         assert.deepEqual(fn.mock.calls[0].arguments, [{ from, to }], name);
       });
@@ -175,7 +186,7 @@ describe('statsService', () => {
     };
 
     it('asks the matching list repository for the period, up to the row limit', async () => {
-      for (const type of REPORT_TYPES) {
+      for (const type of FLAT_REPORT_TYPES) {
         listMocks[type].mock.mockImplementationOnce(async () => ({ items: [], total: 0 }));
         const { columns, rows } = await statsService.getReport(viewer, type, { from, to });
         assert.ok(columns.length > 0);
@@ -184,6 +195,17 @@ describe('statsService', () => {
           { createdFrom: from, createdTo: to, page: 1, limit: REPORT_MAX_ROWS },
         ]);
       }
+    });
+
+    it('rejects sorting parameters on flat entity reports', async () => {
+      await assert.rejects(() => statsService.getReport(viewer, 'users', { sortBy: 'trade' }), {
+        statusCode: 400,
+        message: 'Sorting is only supported for detailed reports: trades, provider-performance',
+      });
+      await assert.rejects(() => statsService.getReport(viewer, 'payments', { order: 'asc' }), {
+        statusCode: 400,
+        message: 'Sorting is only supported for detailed reports: trades, provider-performance',
+      });
     });
 
     it('returns 400 when there are more rows than the limit, and allows exactly the limit', async () => {
@@ -285,6 +307,152 @@ describe('statsService', () => {
         created_at,
         paid_at,
       });
+    });
+
+    it('generates the grouped trades report with default and custom sorting, formatting money or null', async () => {
+      mockStatsRepo.tradeReport.mock.mockImplementationOnce(async () => [
+        {
+          trade: trade_types.PLUMBING,
+          total_posts: 12,
+          total_applications: 28,
+          total_contracts: 9,
+          min_budget: dec('1500'),
+          max_budget: dec('18000'),
+          avg_bid: dec('6420.5'),
+        },
+        {
+          trade: trade_types.TILING,
+          total_posts: 2,
+          total_applications: 0,
+          total_contracts: 0,
+          min_budget: null,
+          max_budget: null,
+          avg_bid: null,
+        },
+      ]);
+
+      const result = await statsService.getReport(viewer, 'trades', { from, to });
+      assert.deepEqual(mockStatsRepo.tradeReport.mock.calls[0].arguments, [
+        { from, to, sortBy: 'total_posts', order: 'desc' },
+      ]);
+      assert.deepEqual(result.columns, [
+        'trade',
+        'total_posts',
+        'total_applications',
+        'total_contracts',
+        'min_budget',
+        'max_budget',
+        'avg_bid',
+      ]);
+      assert.deepEqual(result.rows, [
+        {
+          trade: trade_types.PLUMBING,
+          total_posts: 12,
+          total_applications: 28,
+          total_contracts: 9,
+          min_budget: '1500.00',
+          max_budget: '18000.00',
+          avg_bid: '6420.50',
+        },
+        {
+          trade: trade_types.TILING,
+          total_posts: 2,
+          total_applications: 0,
+          total_contracts: 0,
+          min_budget: null,
+          max_budget: null,
+          avg_bid: null,
+        },
+      ]);
+
+      mockStatsRepo.tradeReport.mock.mockImplementationOnce(async () => []);
+      await statsService.getReport(viewer, 'trades', { sortBy: 'avg_bid', order: 'asc' });
+      assert.deepEqual(mockStatsRepo.tradeReport.mock.calls[1].arguments, [
+        { from: undefined, to: undefined, sortBy: 'avg_bid', order: 'asc' },
+      ]);
+    });
+
+    it('generates the provider-performance report without exposing UUIDs and formats decimals/nulls', async () => {
+      mockStatsRepo.providerPerformanceReport.mock.mockImplementationOnce(async () => [
+        {
+          provider_name: 'Ahmed Hassan',
+          city: 'Cairo',
+          avg_rating: dec('4.75'),
+          total_applications: 20,
+          accepted_applications: 8,
+          win_rate_pct: dec('40'),
+          completion_rate_pct: dec('87.5'),
+          avg_accepted_bid: dec('5200'),
+        },
+        {
+          provider_name: 'New Worker',
+          city: 'Giza',
+          avg_rating: null,
+          total_applications: 3,
+          accepted_applications: 0,
+          win_rate_pct: dec('0'),
+          completion_rate_pct: null,
+          avg_accepted_bid: null,
+        },
+      ]);
+
+      const result = await statsService.getReport(viewer, 'provider-performance', { from, to });
+      assert.deepEqual(mockStatsRepo.providerPerformanceReport.mock.calls[0].arguments, [
+        { from, to, sortBy: 'accepted_applications', order: 'desc' },
+      ]);
+      assert.deepEqual(result.columns, [
+        'provider_name',
+        'city',
+        'avg_rating',
+        'total_applications',
+        'accepted_applications',
+        'win_rate_pct',
+        'completion_rate_pct',
+        'avg_accepted_bid',
+      ]);
+      assert.equal(result.columns.includes('u_id'), false);
+      assert.deepEqual(result.rows, [
+        {
+          provider_name: 'Ahmed Hassan',
+          city: 'Cairo',
+          avg_rating: '4.75',
+          total_applications: 20,
+          accepted_applications: 8,
+          win_rate_pct: '40.00',
+          completion_rate_pct: '87.50',
+          avg_accepted_bid: '5200.00',
+        },
+        {
+          provider_name: 'New Worker',
+          city: 'Giza',
+          avg_rating: null,
+          total_applications: 3,
+          accepted_applications: 0,
+          win_rate_pct: '0.00',
+          completion_rate_pct: null,
+          avg_accepted_bid: null,
+        },
+      ]);
+    });
+
+    it('rejects mismatched sortBy fields between detailed report types', async () => {
+      await assert.rejects(
+        () => statsService.getReport(viewer, 'trades', { sortBy: 'win_rate_pct' }),
+        {
+          statusCode: 400,
+          message:
+            'sortBy for trades must be one of: trade, total_posts, total_applications, total_contracts, min_budget, max_budget, avg_bid',
+        }
+      );
+
+      await assert.rejects(
+        () => statsService.getReport(viewer, 'provider-performance', { sortBy: 'trade' }),
+        {
+          statusCode: 400,
+          message:
+            'sortBy for provider-performance must be one of: provider_name, city, avg_rating, total_applications, accepted_applications, win_rate_pct, completion_rate_pct, avg_accepted_bid',
+        }
+      );
     });
   });
 });

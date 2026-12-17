@@ -41,8 +41,8 @@ export const contractsByStatus = ({ from, to }) =>
 export const paymentsByStatus = ({ from, to }) =>
   prisma.payment.groupBy({ by: ['status'], where: createdBetween(from, to), _count: true });
 
-// Stored routines (migration financial_stats). Always the tagged template, so the dates are sent as
-// parameters and never as SQL text. Money columns come back as Prisma.Decimal.
+// Stored routines (migrations financial_stats & detailed_reports). Always the tagged template,
+// so arguments are sent as parameters and never as SQL text. Numeric columns come back as Prisma.Decimal.
 export const financialSummary = async ({ from = null, to = null }) => {
   const [summary] =
     await prisma.$queryRaw`CALL get_financial_summary(${from}::timestamp, ${to}::timestamp)`;
@@ -51,6 +51,22 @@ export const financialSummary = async ({ from = null, to = null }) => {
 
 export const monthlyRevenue = ({ from = null, to = null }) =>
   prisma.$queryRaw`SELECT * FROM get_monthly_revenue(${from}::timestamp, ${to}::timestamp)`;
+
+export const tradeReport = ({
+  from = null,
+  to = null,
+  sortBy = 'total_posts',
+  order = 'desc',
+}) =>
+  prisma.$queryRaw`SELECT * FROM get_trade_report(${from}::timestamp, ${to}::timestamp, ${sortBy}::text, ${order}::text)`;
+
+export const providerPerformanceReport = ({
+  from = null,
+  to = null,
+  sortBy = 'accepted_applications',
+  order = 'desc',
+}) =>
+  prisma.$queryRaw`SELECT * FROM get_provider_performance_report(${from}::timestamp, ${to}::timestamp, ${sortBy}::text, ${order}::text)`;
 
 // Reviews
 export const averagePublishedRating = ({ from, to }) =>

@@ -66,7 +66,7 @@ router.delete('/admins/:adminId', validate({ params: adminIdParams }), deleteAdm
 router.get('/stats', validate({ query: statsQuery }), getStats);
 
 /**
- * @desc   Export users, posts, contracts or payments as JSON or a CSV file
+ * @desc   Export tabular or detailed statistical reports (users, posts, contracts, payments, trades, provider-performance) as JSON or a CSV file
  * @route  GET /api/v1/admin/reports/:type
  * @access Private (Admin - Super Admin)
  */

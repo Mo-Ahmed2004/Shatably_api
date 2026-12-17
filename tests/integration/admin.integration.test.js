@@ -523,4 +523,217 @@ describe('Phase 8 Admin integration (admins, stats & reports)', () => {
       assert.equal((await summaryOf(inSeptember)).outstanding_revenue, '400.00');
     });
   });
+
+  describe('detailed statistical reports (trades & provider-performance)', () => {
+    const YEAR_2003 = 'from=2003-01-01&to=2003-12-31';
+    const created2003 = new Date('2003-06-15T12:00:00.000Z');
+
+    it('groups, aggregates and sorts trades and provider-performance via PostgreSQL routines', async () => {
+      const providerTwo = await seedUser('provtwo', '01098000009', {
+        provider: {
+          create: {
+            description: 'Phase 8 electrical specialist',
+            doc_status: ProviderDocStatus.APPROVED,
+            avg_rating: 4.5,
+            trades: { create: [{ trade: trade_types.ELECTRICAL }] },
+            worker: { create: { hourly_rate: 200 } },
+          },
+        },
+      });
+      await prisma.provider.update({
+        where: { u_id: provider.u_id },
+        data: { avg_rating: 4.8 },
+      });
+
+      // Seed 3 posts in 2003:
+      // Post 1: PLUMBING (budget 3000) -> provider ACCEPTED (bid 2800, COMPLETED contract) + providerTwo REJECTED (bid 3200)
+      // Post 2: PLUMBING + ELECTRICAL (budget 9000) -> provider ACCEPTED (bid 8000, ACTIVE contract)
+      // Post 3: PAINTING (budget null) -> no applications
+      const post1 = await prisma.jobPost.create({
+        data: {
+          posted_by: client.u_id,
+          title: 'Pipe repair',
+          property_type: 'Apartment',
+          location: 'Cairo',
+          budget: 3000,
+          created_at: created2003,
+          trades: { create: [{ type: trade_types.PLUMBING, count: 1 }] },
+        },
+      });
+      const post2 = await prisma.jobPost.create({
+        data: {
+          posted_by: client.u_id,
+          title: 'Full flat wiring & plumbing',
+          property_type: 'Apartment',
+          location: 'Cairo',
+          budget: 9000,
+          created_at: created2003,
+          trades: {
+            create: [
+              { type: trade_types.PLUMBING, count: 1 },
+              { type: trade_types.ELECTRICAL, count: 2 },
+            ],
+          },
+        },
+      });
+      await prisma.jobPost.create({
+        data: {
+          posted_by: client.u_id,
+          title: 'Living room paint',
+          property_type: 'Apartment',
+          location: 'Giza',
+          budget: null,
+          created_at: created2003,
+          trades: { create: [{ type: trade_types.PAINTING, count: 1 }] },
+        },
+      });
+
+      await prisma.jobApplication.create({
+        data: {
+          post_id: post1.post_id,
+          provider_id: provider.u_id,
+          bid: 2800,
+          start_date: created2003,
+          duration: '1 week',
+          status: ApplicationStatus.ACCEPTED,
+          contract: { create: { status: ContractStatus.COMPLETED, created_at: created2003 } },
+        },
+      });
+      await prisma.jobApplication.create({
+        data: {
+          post_id: post1.post_id,
+          provider_id: providerTwo.u_id,
+          bid: 3200,
+          start_date: created2003,
+          duration: '1 week',
+          status: ApplicationStatus.REJECTED,
+        },
+      });
+      await prisma.jobApplication.create({
+        data: {
+          post_id: post2.post_id,
+          provider_id: provider.u_id,
+          bid: 8000,
+          start_date: created2003,
+          duration: '2 weeks',
+          status: ApplicationStatus.ACCEPTED,
+          contract: { create: { status: ContractStatus.ACTIVE, created_at: created2003 } },
+        },
+      });
+
+      // 1. Trade Demand & Pricing report (default sort: total_posts DESC)
+      const tradesData = await expectData(
+        await api(`/admin/reports/trades?${YEAR_2003}`, superCookie)
+      );
+      assert.deepEqual(tradesData.columns, [
+        'trade',
+        'total_posts',
+        'total_applications',
+        'total_contracts',
+        'min_budget',
+        'max_budget',
+        'avg_bid',
+      ]);
+      assert.deepEqual(tradesData.rows, [
+        {
+          trade: trade_types.PLUMBING,
+          total_posts: 2,
+          total_applications: 3,
+          total_contracts: 2,
+          min_budget: '3000.00',
+          max_budget: '9000.00',
+          avg_bid: '4666.67',
+        },
+        {
+          trade: trade_types.ELECTRICAL,
+          total_posts: 1,
+          total_applications: 1,
+          total_contracts: 1,
+          min_budget: '9000.00',
+          max_budget: '9000.00',
+          avg_bid: '8000.00',
+        },
+        {
+          trade: trade_types.PAINTING,
+          total_posts: 1,
+          total_applications: 0,
+          total_contracts: 0,
+          min_budget: null,
+          max_budget: null,
+          avg_bid: null,
+        },
+      ]);
+
+      // Sorting trades by avg_bid DESC (nulls last)
+      const tradesByBid = await expectData(
+        await api(`/admin/reports/trades?${YEAR_2003}&sortBy=avg_bid&order=desc`, superCookie)
+      );
+      assert.deepEqual(
+        tradesByBid.rows.map((r) => r.trade),
+        [trade_types.ELECTRICAL, trade_types.PLUMBING, trade_types.PAINTING]
+      );
+
+      // 2. Provider Win & Completion Rate report (default sort: accepted_applications DESC)
+      const provData = await expectData(
+        await api(`/admin/reports/provider-performance?${YEAR_2003}`, superCookie)
+      );
+      assert.deepEqual(provData.columns, [
+        'provider_name',
+        'city',
+        'avg_rating',
+        'total_applications',
+        'accepted_applications',
+        'win_rate_pct',
+        'completion_rate_pct',
+        'avg_accepted_bid',
+      ]);
+      assert.deepEqual(provData.rows, [
+        {
+          provider_name: 'provider Phase8',
+          city: 'Cairo',
+          avg_rating: '4.80',
+          total_applications: 2,
+          accepted_applications: 2,
+          win_rate_pct: '100.00',
+          completion_rate_pct: '50.00',
+          avg_accepted_bid: '5400.00',
+        },
+        {
+          provider_name: 'provtwo Phase8',
+          city: 'Cairo',
+          avg_rating: '4.50',
+          total_applications: 1,
+          accepted_applications: 0,
+          win_rate_pct: '0.00',
+          completion_rate_pct: null,
+          avg_accepted_bid: null,
+        },
+      ]);
+
+      // Sorting provider-performance by win_rate_pct ASC
+      const provAsc = await expectData(
+        await api(
+          `/admin/reports/provider-performance?${YEAR_2003}&sortBy=win_rate_pct&order=asc`,
+          superCookie
+        )
+      );
+      assert.deepEqual(
+        provAsc.rows.map((r) => r.provider_name),
+        ['provtwo Phase8', 'provider Phase8']
+      );
+
+      // CSV export and validation guards
+      const tradesCsv = await api(`/admin/reports/trades?${YEAR_2003}&format=csv`, superCookie);
+      assert.equal(tradesCsv.status, 200);
+      assert.match(tradesCsv.headers.get('content-disposition'), /trades-report-2003-01-01-2003-12-31\.csv/);
+      assert.equal(
+        (await api(`/admin/reports/trades?${YEAR_2003}&sortBy=win_rate_pct`, superCookie)).status,
+        400
+      );
+      assert.equal(
+        (await api(`/admin/reports/users?${YEAR_2003}&sortBy=trade`, superCookie)).status,
+        400
+      );
+    });
+  });
 });
