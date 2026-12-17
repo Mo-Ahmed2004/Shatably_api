@@ -257,16 +257,10 @@ describe('Phase 5 Money integration (payments, proofs & admin review)', () => {
     assert.ok(signedLocation);
     assert.match(signedLocation, /shatably-private\/payment-proofs\/.*\.png/);
 
-    // 4. Admin rejects without reason -> 400; with reason -> REJECTED + client notification
-    const rejectNoReason = await api(`/payments/${paymentId}/status`, modCookie, {
-      method: 'PATCH',
-      json: { status: PaymentStatus.REJECTED },
-    });
-    assert.equal(rejectNoReason.status, 400);
-
+    // 4. Admin rejects without reason -> 200 REJECTED + client notification
     const rejectRes = await api(`/payments/${paymentId}/status`, modCookie, {
       method: 'PATCH',
-      json: { status: PaymentStatus.REJECTED, reason: 'Receipt photo is blurry' },
+      json: { status: PaymentStatus.REJECTED },
     });
     assert.equal(rejectRes.status, 200);
     assert.equal((await rejectRes.json()).data.payment.status, PaymentStatus.REJECTED);
@@ -275,7 +269,7 @@ describe('Phase 5 Money integration (payments, proofs & admin review)', () => {
       where: {
         recipient_id: client.u_id,
         type: NotificationType.PAYMENT_STATUS,
-        message: { contains: 'Receipt photo is blurry' },
+        message: { contains: 'rejected' },
       },
     });
     assert.equal(rejectNotis.length, 1);
@@ -297,6 +291,13 @@ describe('Phase 5 Money integration (payments, proofs & admin review)', () => {
     });
     assert.equal(approveRes.status, 200);
     assert.equal((await approveRes.json()).data.payment.status, PaymentStatus.COMPLETED);
+
+    // Confirming a payment is final: rejecting a COMPLETED payment returns 409
+    const rejectAfterApprove = await api(`/payments/${paymentId}/status`, modCookie, {
+      method: 'PATCH',
+      json: { status: PaymentStatus.REJECTED },
+    });
+    assert.equal(rejectAfterApprove.status, 409);
 
     const paymentRow = await prisma.payment.findUnique({ where: { p_id: paymentId } });
     assert.equal(paymentRow.status, PaymentStatus.COMPLETED);

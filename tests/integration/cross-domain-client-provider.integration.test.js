@@ -297,7 +297,7 @@ describe('Cross-Domain Integration — Client & Provider User Stories', () => {
     assert.equal(provAfterContract.provider.email, provider.email);
     assert.equal(provAfterContract.provider.phone_num, '+201099100003');
 
-    // 7. Milestone 1 delivery -> rejection loop -> completion -> Payment 1 created & verified
+    // 7. Milestone 1 delivery: IN_PROGRESS -> SUBMITTED -> (REJECTED blocked 409) -> COMPLETED -> Payment 1 created & verified
     const [ms1, ms2] = application.milestones;
     const ms1Path = `/contracts/${contractId}/milestones/${ms1.m_id}/status`;
     const ms2Path = `/contracts/${contractId}/milestones/${ms2.m_id}/status`;
@@ -314,18 +314,12 @@ describe('Cross-Domain Integration — Client & Provider User Stories', () => {
         json: { status: MilestoneStatus.SUBMITTED },
       })
     );
-    await expectData(
-      await api(ms1Path, clientCookie, {
-        method: 'PATCH',
-        json: { status: MilestoneStatus.REJECTED, reason: 'Pressure test not completed yet' },
-      })
-    );
-    await expectData(
-      await api(ms1Path, providerCookie, {
-        method: 'PATCH',
-        json: { status: MilestoneStatus.SUBMITTED },
-      })
-    );
+    const rejectMsRes = await api(ms1Path, clientCookie, {
+      method: 'PATCH',
+      json: { status: MilestoneStatus.REJECTED },
+    });
+    assert.equal(rejectMsRes.status, 409);
+
     const ms1Done = await expectData(
       await api(ms1Path, clientCookie, {
         method: 'PATCH',

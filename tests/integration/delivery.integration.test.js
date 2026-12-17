@@ -202,7 +202,7 @@ describe('Phase 4 Delivery integration (contracts & milestones)', () => {
     const afterProfile = (await afterProfileRes.json()).data.provider;
     assert.equal(afterProfile.phone_num, providerA.phone_num);
 
-    // 1. Provider moves Ms1 IN_PROGRESS -> SUBMITTED; client REJECTED (with reason) -> provider re-submits -> client COMPLETED
+    // 1. Provider moves Ms1 IN_PROGRESS -> SUBMITTED; rejecting SUBMITTED is blocked (409); client confirms -> COMPLETED
     const startRes = await api(
       `/contracts/${c1.contractId}/milestones/${ms1.m_id}/status`,
       provACookie,
@@ -220,16 +220,9 @@ describe('Phase 4 Delivery integration (contracts & milestones)', () => {
     const rejectRes = await api(
       `/contracts/${c1.contractId}/milestones/${ms1.m_id}/status`,
       clientCookie,
-      { method: 'PATCH', json: { status: MilestoneStatus.REJECTED, reason: 'Check valve loose' } }
+      { method: 'PATCH', json: { status: MilestoneStatus.REJECTED } }
     );
-    assert.equal(rejectRes.status, 200);
-
-    const resubmitRes = await api(
-      `/contracts/${c1.contractId}/milestones/${ms1.m_id}/status`,
-      provACookie,
-      { method: 'PATCH', json: { status: MilestoneStatus.SUBMITTED } }
-    );
-    assert.equal(resubmitRes.status, 200);
+    assert.equal(rejectRes.status, 409);
 
     const complete1Res = await api(
       `/contracts/${c1.contractId}/milestones/${ms1.m_id}/status`,

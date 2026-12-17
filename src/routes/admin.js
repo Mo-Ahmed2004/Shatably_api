@@ -14,6 +14,7 @@ import {
   listAdmins,
   createAdmin,
   changeAdminRole,
+  deleteAdmin,
   getStats,
   getReport,
 } from '../controllers/admin.js';
@@ -48,6 +49,13 @@ router.patch(
   validate({ params: adminIdParams, body: changeAdminRoleSchema }),
   changeAdminRole
 );
+
+/**
+ * @desc   Delete an admin account (cannot delete own account or the last active super admin)
+ * @route  DELETE /api/v1/admin/admins/:adminId
+ * @access Private (Admin - Super Admin)
+ */
+router.delete('/admins/:adminId', validate({ params: adminIdParams }), deleteAdmin);
 
 // Stats & reports
 /**

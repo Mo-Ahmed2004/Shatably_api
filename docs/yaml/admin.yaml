@@ -74,6 +74,60 @@ paths:
                 status: fail
                 message: An account with this email already exists
 
+  /api/v1/admin/admins/{adminId}:
+    delete:
+      tags: [Admin]
+      summary: Delete an admin account (Super admin)
+      description: |
+        Permanently deletes an admin account and its associated user record and sessions.
+        Verified providers and approved payments referencing the deleted admin are preserved (`SetNull`).
+        A super admin cannot delete their own account (`403`), and the last active super admin cannot be deleted (`409`).
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: adminId
+          in: path
+          required: true
+          description: Admin user UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Admin account deleted
+        '400':
+          description: Invalid adminId UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not an active super admin, or attempting to delete own account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No admin with this id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Admin not found
+        '409':
+          description: Target is the last active super admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: fail
+                message: Cannot delete the last active super admin
+
   /api/v1/admin/admins/{adminId}/role:
     patch:
       tags: [Admin]

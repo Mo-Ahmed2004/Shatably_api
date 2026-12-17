@@ -100,6 +100,7 @@ describe('Swagger / OpenAPI documentation', () => {
       ['patch', '/api/v1/chats/{chatId}/read'],
       ['get', '/api/v1/admin/admins'],
       ['post', '/api/v1/admin/admins'],
+      ['delete', '/api/v1/admin/admins/{adminId}'],
       ['patch', '/api/v1/admin/admins/{adminId}/role'],
       ['get', '/api/v1/admin/stats'],
       ['get', '/api/v1/admin/reports/{type}'],

@@ -139,7 +139,7 @@ describe('paymentsPolicy', () => {
       assert.deepEqual(paymentPermissions(admin, completed), {
         canUploadProof: false,
         canViewProof: true,
-        allowedStatuses: [PaymentStatus.REJECTED],
+        allowedStatuses: [],
       });
       assert.deepEqual(paymentPermissions(admin, rejected), {
         canUploadProof: false,

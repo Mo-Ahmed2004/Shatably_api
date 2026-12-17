@@ -196,26 +196,26 @@ describe('Payments HTTP Routes (/api/v1/payments)', () => {
       assert.equal(mockPaymentService.reviewPayment.mock.callCount(), 0);
     });
 
-    it('validates body (400 when rejecting without reason) and allows active moderator', async () => {
+    it('validates body (400 on invalid status) and allows active moderator to reject without reason or approve', async () => {
       mockAdminService.getActiveAdmin.mock.mockImplementation(async () => ({
         u_id: adminId,
         role: ADMIN_ROLES.MODERATOR,
       }));
 
-      const missingReason = await request(`/payments/${paymentId}/status`, {
+      const invalidStatus = await request(`/payments/${paymentId}/status`, {
         method: 'PATCH',
         role: ROLES.ADMIN,
-        body: { status: PaymentStatus.REJECTED },
+        body: { status: 'INVALID' },
       });
-      assert.equal(missingReason.status, 400);
+      assert.equal(invalidStatus.status, 400);
 
       mockPaymentService.reviewPayment.mock.mockImplementationOnce(async () => ({
-        payment: { p_id: paymentId, status: PaymentStatus.COMPLETED },
+        payment: { p_id: paymentId, status: PaymentStatus.REJECTED },
       }));
       const res = await request(`/payments/${paymentId}/status`, {
         method: 'PATCH',
         role: ROLES.ADMIN,
-        body: { status: PaymentStatus.COMPLETED },
+        body: { status: PaymentStatus.REJECTED },
       });
       assert.equal(res.status, 200);
       assert.equal(mockPaymentService.reviewPayment.mock.callCount(), 1);

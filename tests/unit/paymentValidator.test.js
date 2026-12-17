@@ -46,9 +46,13 @@ describe('paymentValidator', () => {
   });
 
   describe('paymentStatusSchema', () => {
-    it('accepts COMPLETED without a reason and REJECTED with a non-empty reason', () => {
+    it('accepts COMPLETED and REJECTED with or without a reason', () => {
       assert.equal(
         paymentStatusSchema.safeParse({ status: PaymentStatus.COMPLETED }).success,
+        true
+      );
+      assert.equal(
+        paymentStatusSchema.safeParse({ status: PaymentStatus.REJECTED }).success,
         true
       );
 
@@ -62,20 +66,13 @@ describe('paymentValidator', () => {
       });
     });
 
-    it('rejects REJECTED when reason is missing or whitespace-only', () => {
-      for (const payload of [
-        { status: PaymentStatus.REJECTED },
-        { status: PaymentStatus.REJECTED, reason: '   ' },
-      ]) {
-        const res = paymentStatusSchema.safeParse(payload);
-        assert.equal(res.success, false);
-        assert.equal(res.error.issues[0].path[0], 'reason');
-        assert.equal(res.error.issues[0].message, 'A reason is required when rejecting a payment');
-      }
-    });
-
-    it('rejects unknown status values', () => {
+    it('rejects unknown status values and overly long reasons', () => {
       assert.equal(paymentStatusSchema.safeParse({ status: 'PAID' }).success, false);
+      assert.equal(
+        paymentStatusSchema.safeParse({ status: PaymentStatus.REJECTED, reason: 'x'.repeat(501) })
+          .success,
+        false
+      );
     });
   });
 });

@@ -1,7 +1,7 @@
 import * as adminRepo from '../repositories/admins.js';
 import * as userRepo from '../repositories/users.js';
 import { assertUserIsNew, buildUserData } from './accounts.js';
-import { assertCanChangeAdminRole } from '../policies/admins.js';
+import { assertCanChangeAdminRole, assertCanDeleteAdmin } from '../policies/admins.js';
 import { NotFoundError } from '../utils/customError.js';
 import logger from '../utils/logger.js';
 
@@ -52,4 +52,18 @@ export const changeAdminRole = async (viewer, adminId, { role }) => {
     'Admin role changed'
   );
   return formatAdmin(updated);
+};
+
+export const deleteAdmin = async (viewer, adminId) => {
+  const target = await adminRepo.findById(adminId);
+  if (!target) throw new NotFoundError('Admin');
+
+  const activeSuperAdmins = await userRepo.countActiveSuperAdmins();
+  assertCanDeleteAdmin(viewer, target, { activeSuperAdmins });
+
+  await adminRepo.deleteAdminUser(adminId);
+  adminLogger.info(
+    { deletedBy: viewer.u_id, adminId, role: target.role },
+    'Admin account deleted'
+  );
 };

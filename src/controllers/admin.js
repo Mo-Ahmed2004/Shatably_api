@@ -26,6 +26,11 @@ export const changeAdminRole = async (req, res) => {
   res.status(200).json({ status: 'success', data: { admin } });
 };
 
+export const deleteAdmin = async (req, res) => {
+  await adminService.deleteAdmin(req.user, req.params.adminId);
+  res.status(204).send();
+};
+
 // Stats & reports
 export const getStats = async (req, res) => {
   const data = await statsService.getStats(req.query);

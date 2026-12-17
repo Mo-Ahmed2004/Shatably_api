@@ -176,31 +176,22 @@ const REVIEW_EFFECTS = Object.freeze({
     );
   },
 
-  [PaymentStatus.REJECTED]: async ({ payment, from, reason, clientId, providerId, link, tx }) => {
+  [PaymentStatus.REJECTED]: async ({ payment, reason, clientId, link, tx }) => {
     const title = payment.milestone.title;
+    const message = reason
+      ? `Your payment for '${title}' was rejected: ${reason}. Please upload a new proof`
+      : `Your payment for '${title}' was rejected. Please upload a new proof`;
 
     await notify(
       {
         recipientId: clientId,
         type: NotificationType.PAYMENT_STATUS,
-        message: `Your payment for '${title}' was rejected: ${reason}. Please upload a new proof`,
+        message,
         link,
         attachTo: { model: 'payment', id: payment.p_id },
       },
       tx
     );
-
-    if (from === PaymentStatus.COMPLETED) {
-      await notify(
-        {
-          recipientId: providerId,
-          type: NotificationType.PAYMENT_STATUS,
-          message: `Payment for '${title}' is no longer confirmed and requires re-verification`,
-          link,
-        },
-        tx
-      );
-    }
   },
 });
 
@@ -222,7 +213,7 @@ export const reviewPayment = async (viewer, paymentId, { status, reason }) => {
   const amount = formatMoney(milestone.amount);
   const total = formatMoney(totalAmount(milestone.amount, payment.fee_percent));
   const approvedByAdminId = status === PaymentStatus.COMPLETED ? viewer.u_id : null;
-  // Financial stats count revenue by this date; a correction (COMPLETED -> REJECTED) clears it
+  // Financial stats count revenue by this date; null when rejected
   const paidAt = status === PaymentStatus.COMPLETED ? new Date() : null;
 
   await runInTransaction(async (tx) => {

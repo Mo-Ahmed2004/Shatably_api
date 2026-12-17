@@ -185,7 +185,7 @@ describe('contractsService', () => {
       assert.equal(res.milestones[0].permissions.canUploadPayment, true);
       assert.equal(res.milestones[1].payment, null);
       assert.deepEqual(res.milestones[1].permissions, {
-        allowedStatuses: [MilestoneStatus.COMPLETED, MilestoneStatus.REJECTED],
+        allowedStatuses: [MilestoneStatus.COMPLETED],
         canUploadPayment: false,
       });
       assert.deepEqual(res.permissions, {
@@ -388,7 +388,7 @@ describe('contractsService', () => {
       );
     });
 
-    it('notifies provider on REJECTED', async () => {
+    it('throws 409 when trying to reject a SUBMITTED milestone', async () => {
       mockContractRepo.findDetails.mock.mockImplementationOnce(async () => makeContract());
       mockMilestoneRepo.findById.mock.mockImplementationOnce(async () => ({
         m_id: 'ms-2',
@@ -399,21 +399,15 @@ describe('contractsService', () => {
         status: MilestoneStatus.SUBMITTED,
         payment: null,
       }));
-      mockMilestoneRepo.updateStatusGuarded.mock.mockImplementationOnce(async () => ({ count: 1 }));
 
-      const res = await contractService.changeMilestoneStatus(clientViewer, 'contract-1', 'ms-2', {
-        status: MilestoneStatus.REJECTED,
-      });
-
-      assert.equal(res.milestone.status, MilestoneStatus.REJECTED);
-      assert.equal(res.contract.status, ContractStatus.ACTIVE);
-      assert.equal(mockPaymentRepo.create.mock.callCount(), 0);
-      const [notifArg, txArg] = mockNotifications.notify.mock.calls[0].arguments;
-      assert.equal(txArg, mockTx);
-      assert.equal(notifArg.recipientId, providerViewer.u_id);
-      assert.equal(notifArg.type, NotificationType.MILESTONE_STATUS);
-      assert.match(notifArg.message, /rejected/);
-      assert.deepEqual(notifArg.attachTo, { model: 'milestone', id: 'ms-2' });
+      await assert.rejects(
+        () =>
+          contractService.changeMilestoneStatus(clientViewer, 'contract-1', 'ms-2', {
+            status: MilestoneStatus.REJECTED,
+          }),
+        (err) => err.statusCode === 409
+      );
+      assert.equal(mockNotifications.notify.mock.callCount(), 0);
     });
 
     it('COMPLETED creates exactly one payment with PLATFORM_FEE_PERCENT in the same tx and leaves contract ACTIVE if more milestones remain', async () => {

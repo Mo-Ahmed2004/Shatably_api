@@ -117,8 +117,8 @@ paths:
       summary: Transition a milestone's status
       description: |
         Milestones can only change while the contract is `ACTIVE`.
-        - **Provider** (or admin): `PENDING → IN_PROGRESS | SUBMITTED`, `IN_PROGRESS → SUBMITTED`, `REJECTED → IN_PROGRESS | SUBMITTED`.
-        - **Client** (or admin): `SUBMITTED → COMPLETED | REJECTED`.
+        - **Provider** (or admin): `PENDING → IN_PROGRESS | SUBMITTED`, `IN_PROGRESS → SUBMITTED`.
+        - **Client** (or admin): `SUBMITTED → COMPLETED`.
         Moving to `COMPLETED` creates the milestone's `Payment` row (`UNPAID`, `fee_percent = PLATFORM_FEE_PERCENT`) in the same transaction, notifies both parties, and auto-completes the contract (and post, if all its contracts are completed) when no incomplete milestones remain.
       security:
         - cookieAuth: []

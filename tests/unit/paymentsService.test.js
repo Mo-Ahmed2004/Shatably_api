@@ -334,7 +334,24 @@ describe('paymentsService', () => {
       assert.match(clientNoti.message, /Wrong transfer amount/);
     });
 
-    it('clears paid_at and notifies both parties when rejecting a COMPLETED payment (admin correction)', async () => {
+    it('rejects PENDING_VERIFICATION without a reason cleanly and blocks rejecting a COMPLETED payment (409)', async () => {
+      mockPaymentRepo.findById.mock.mockImplementationOnce(async () =>
+        makePayment({
+          status: PaymentStatus.PENDING_VERIFICATION,
+          verification_img: 'payment-proofs/p1.png',
+        })
+      );
+      mockPaymentRepo.reviewGuarded.mock.mockImplementationOnce(async () => ({ count: 1 }));
+
+      const res = await paymentService.reviewPayment(admin, 'pay-1', {
+        status: PaymentStatus.REJECTED,
+      });
+
+      assert.equal(res.payment.status, PaymentStatus.REJECTED);
+      assert.equal(mockNotifications.notify.mock.callCount(), 1);
+      const [clientNoti] = mockNotifications.notify.mock.calls[0].arguments;
+      assert.equal(clientNoti.message.includes('undefined'), false);
+
       mockPaymentRepo.findById.mock.mockImplementationOnce(async () =>
         makePayment({
           status: PaymentStatus.COMPLETED,
@@ -342,17 +359,10 @@ describe('paymentsService', () => {
           verification_img: 'payment-proofs/p1.png',
         })
       );
-      mockPaymentRepo.reviewGuarded.mock.mockImplementationOnce(async () => ({ count: 1 }));
-
-      await paymentService.reviewPayment(admin, 'pay-1', {
-        status: PaymentStatus.REJECTED,
-        reason: 'Bank transfer bounced',
-      });
-
-      assert.equal(mockPaymentRepo.reviewGuarded.mock.calls[0].arguments[2].paid_at, null);
-      assert.equal(mockNotifications.notify.mock.callCount(), 2);
-      assert.equal(mockNotifications.notify.mock.calls[0].arguments[0].recipientId, client.u_id);
-      assert.equal(mockNotifications.notify.mock.calls[1].arguments[0].recipientId, provider.u_id);
+      await assert.rejects(
+        () => paymentService.reviewPayment(admin, 'pay-1', { status: PaymentStatus.REJECTED }),
+        (err) => err.statusCode === 409
+      );
     });
 
     it('throws 409 on invalid transition or concurrent status change without notifying', async () => {

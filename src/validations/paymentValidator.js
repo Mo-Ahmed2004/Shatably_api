@@ -15,10 +15,4 @@ export const listPaymentsQuery = paginationQuery.extend({
 });
 
 // Status
-export const paymentStatusSchema = statusBody(PaymentStatus).refine(
-  (b) => b.status !== PaymentStatus.REJECTED || Boolean(b.reason),
-  {
-    path: ['reason'],
-    message: 'A reason is required when rejecting a payment',
-  }
-);
+export const paymentStatusSchema = statusBody(PaymentStatus);

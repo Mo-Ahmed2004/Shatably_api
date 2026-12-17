@@ -73,13 +73,13 @@ describe('contractsPolicy', () => {
       });
     });
 
-    it('returns [COMPLETED, REJECTED] for client on SUBMITTED milestone', () => {
+    it('returns [COMPLETED] for client on SUBMITTED milestone', () => {
       const perms = milestonePermissions(client, activeContract, {
         status: MilestoneStatus.SUBMITTED,
         payment: null,
       });
       assert.deepEqual(perms, {
-        allowedStatuses: [MilestoneStatus.COMPLETED, MilestoneStatus.REJECTED],
+        allowedStatuses: [MilestoneStatus.COMPLETED],
         canUploadPayment: false,
       });
     });

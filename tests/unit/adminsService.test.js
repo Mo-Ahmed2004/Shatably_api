@@ -14,6 +14,7 @@ const mockAdminRepo = {
   list: mock.fn(),
   createAdminUser: mock.fn(),
   updateRole: mock.fn(),
+  deleteAdminUser: mock.fn(),
 };
 const mockUserRepo = { countActiveSuperAdmins: mock.fn() };
 const mockAuthRepo = { findUserByEmailOrPhone: mock.fn() };
@@ -139,6 +140,54 @@ describe('adminsService', () => {
         { statusCode: 409 }
       );
       assert.equal(mockAdminRepo.updateRole.mock.callCount(), 0);
+    });
+  });
+
+  describe('deleteAdmin', () => {
+    it('deletes a moderator and logs who deleted it', async () => {
+      mockAdminRepo.findById.mock.mockImplementationOnce(async () => makeAdmin(MODERATOR));
+      mockUserRepo.countActiveSuperAdmins.mock.mockImplementationOnce(async () => 1);
+      mockAdminRepo.deleteAdminUser.mock.mockImplementationOnce(async () => ({}));
+
+      await adminService.deleteAdmin(viewer, 'admin-2');
+
+      assert.equal(mockAdminRepo.deleteAdminUser.mock.callCount(), 1);
+      assert.deepEqual(mockAdminRepo.deleteAdminUser.mock.calls[0].arguments, ['admin-2']);
+      assert.deepEqual(childLogger.info.mock.calls[0].arguments[0], {
+        deletedBy: 'super-1',
+        adminId: 'admin-2',
+        role: MODERATOR,
+      });
+    });
+
+    it('returns 404 when the target is not an admin', async () => {
+      mockAdminRepo.findById.mock.mockImplementationOnce(async () => null);
+      await assert.rejects(() => adminService.deleteAdmin(viewer, 'client-1'), {
+        statusCode: 404,
+        message: 'Admin not found',
+      });
+      assert.equal(mockAdminRepo.deleteAdminUser.mock.callCount(), 0);
+    });
+
+    it('returns 403 when trying to delete own admin account', async () => {
+      mockAdminRepo.findById.mock.mockImplementationOnce(async () => ({
+        ...makeAdmin(SUPER_ADMIN),
+        u_id: 'super-1',
+      }));
+      mockUserRepo.countActiveSuperAdmins.mock.mockImplementationOnce(async () => 2);
+      await assert.rejects(() => adminService.deleteAdmin(viewer, 'super-1'), {
+        statusCode: 403,
+      });
+      assert.equal(mockAdminRepo.deleteAdminUser.mock.callCount(), 0);
+    });
+
+    it('returns 409 when trying to delete the last active super admin', async () => {
+      mockAdminRepo.findById.mock.mockImplementationOnce(async () => makeAdmin(SUPER_ADMIN));
+      mockUserRepo.countActiveSuperAdmins.mock.mockImplementationOnce(async () => 1);
+      await assert.rejects(() => adminService.deleteAdmin(viewer, 'admin-2'), {
+        statusCode: 409,
+      });
+      assert.equal(mockAdminRepo.deleteAdminUser.mock.callCount(), 0);
     });
   });
 });

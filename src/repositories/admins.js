@@ -43,3 +43,8 @@ export const createAdminUser = ({ userData, role }, db = prisma) =>
 
 export const updateRole = (u_id, role, db = prisma) =>
   db.admin.update({ where: { u_id }, data: { role }, select: adminAccountSelect });
+
+// Delete
+// Deleting the User cascades to Admin, RefreshToken, PasswordResetToken, and Notification,
+// while keeping verified providers and approved payments intact (onDelete: SetNull).
+export const deleteAdminUser = (u_id, db = prisma) => db.user.delete({ where: { u_id } });

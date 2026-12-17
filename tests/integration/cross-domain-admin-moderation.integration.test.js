@@ -506,6 +506,10 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
       ).status,
       403
     );
+    assert.equal(
+      (await api(`/admin/admins/${superAdmin.u_id}`, modCookie, { method: 'DELETE' })).status,
+      403
+    );
     assert.equal((await api('/admin/stats', modCookie)).status, 403);
     assert.equal((await api('/admin/reports/users', modCookie)).status, 403);
     assert.ok(otherProvCookie);
@@ -578,6 +582,18 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
     );
     assert.equal((await api('/users', admin2Cookie)).status, 403);
 
+    // Self-delete is blocked (403); deleting suspended Admin 2 succeeds (204) and removes them from /admin/admins
+    assert.equal(
+      (await api(`/admin/admins/${super1.u_id}`, super1Cookie, { method: 'DELETE' })).status,
+      403
+    );
+    assert.equal(
+      (await api(`/admin/admins/${admin2.u_id}`, super1Cookie, { method: 'DELETE' })).status,
+      204
+    );
+    const adminListAfterDelete = await expectData(await api('/admin/admins', super1Cookie));
+    assert.equal(adminListAfterDelete.items.some((a) => a.u_id === admin2.u_id), false);
+
     // 3. Super Admin Chat Privacy Blackout (Rule 6 applies even to SUPER_ADMIN)
     assert.equal((await api('/chats', super1Cookie)).status, 403);
     assert.equal(
@@ -645,28 +661,28 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
     await uploadProof(payB, 'b.png');
     await uploadProof(payC, 'c.png');
 
-    // Approve Payment A (stays COMPLETED) and Payment B (then correct COMPLETED -> REJECTED)
+    // Approve Payment A (final: rejecting COMPLETED -> 409) and reject Payment B directly without a reason
     await expectData(
       await api(`/payments/${payA}/status`, super1Cookie, {
         method: 'PATCH',
         json: { status: PaymentStatus.COMPLETED },
       })
     );
-    await expectData(
+    const rejectCompletedRes = await api(`/payments/${payA}/status`, super1Cookie, {
+      method: 'PATCH',
+      json: { status: PaymentStatus.REJECTED },
+    });
+    assert.equal(rejectCompletedRes.status, 409);
+
+    const rejectedB = await expectData(
       await api(`/payments/${payB}/status`, super1Cookie, {
         method: 'PATCH',
-        json: { status: PaymentStatus.COMPLETED },
+        json: { status: PaymentStatus.REJECTED },
       })
     );
-    const correctedB = await expectData(
-      await api(`/payments/${payB}/status`, super1Cookie, {
-        method: 'PATCH',
-        json: { status: PaymentStatus.REJECTED, reason: 'Bank transfer reversed' },
-      })
-    );
-    assert.equal(correctedB.payment.status, PaymentStatus.REJECTED);
-    const correctedBRow = await prisma.payment.findUnique({ where: { p_id: payB } });
-    assert.equal(correctedBRow.paid_at, null);
+    assert.equal(rejectedB.payment.status, PaymentStatus.REJECTED);
+    const rejectedBRow = await prisma.payment.findUnique({ where: { p_id: payB } });
+    assert.equal(rejectedBRow.paid_at, null);
 
     // Move this story's rows into isolated year 2005 (unused by any other parallel test file)
     const jan2005 = new Date('2005-01-15T10:00:00.000Z');

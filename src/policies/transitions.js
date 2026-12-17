@@ -66,11 +66,6 @@ export const TRANSITIONS = deepFreeze({
     },
     [MilestoneStatus.SUBMITTED]: {
       [MilestoneStatus.COMPLETED]: [CLIENT, ADMIN],
-      [MilestoneStatus.REJECTED]: [CLIENT, ADMIN],
-    },
-    [MilestoneStatus.REJECTED]: {
-      [MilestoneStatus.IN_PROGRESS]: [PROVIDER, ADMIN],
-      [MilestoneStatus.SUBMITTED]: [PROVIDER, ADMIN],
     },
   },
   payment: {
@@ -83,9 +78,6 @@ export const TRANSITIONS = deepFreeze({
     },
     [PaymentStatus.REJECTED]: {
       [PaymentStatus.PENDING_VERIFICATION]: [SYSTEM], // re-upload
-    },
-    [PaymentStatus.COMPLETED]: {
-      [PaymentStatus.REJECTED]: [ADMIN], // admin correction
     },
   },
   review: {

@@ -200,6 +200,25 @@ describe('Phase 8 Admin integration (admins, stats & reports)', () => {
     await expectData(await setRole(superAdmin.u_id, MODERATOR, modCookie));
     for (const path of financePaths) assert.equal((await api(path, superCookie)).status, 403);
     await expectData(await setRole(superAdmin.u_id, SUPER_ADMIN, modCookie));
+
+    // 3. Delete admin: blocks self-delete (403) and non-admin (404), deletes other admin (204) and revokes access immediately
+    assert.equal(
+      (await api(`/admin/admins/${superAdmin.u_id}`, superCookie, { method: 'DELETE' })).status,
+      403
+    );
+    assert.equal(
+      (await api(`/admin/admins/${client.u_id}`, superCookie, { method: 'DELETE' })).status,
+      404
+    );
+    const delRes = await api(`/admin/admins/${moderator.u_id}`, superCookie, { method: 'DELETE' });
+    assert.equal(delRes.status, 204);
+
+    // Deleted admin loses access immediately on their existing cookie and disappears from /admin/admins & DB
+    assert.equal((await api('/users', modCookie)).status, 403);
+    assert.equal((await api('/admin/stats', modCookie)).status, 403);
+    const afterDelete = await expectData(await api('/admin/admins', superCookie));
+    assert.equal(afterDelete.items.some((item) => item.u_id === moderator.u_id), false);
+    assert.equal(await prisma.user.findUnique({ where: { u_id: moderator.u_id } }), null);
   });
 
   it('counts a verified payment as revenue, clears it on correction, and exports reports', async () => {
@@ -353,15 +372,13 @@ describe('Phase 8 Admin integration (admins, stats & reports)', () => {
     assert.deepEqual(await rowsOf('users', ownYear), []);
     assert.ok((await rowsOf('users', period)).some((row) => row.user_id === client.u_id));
 
-    // 6. Correction: paid_at is cleared and the fee is outstanding again
-    await review({ status: PaymentStatus.REJECTED, reason: 'Transfer bounced' });
-    assert.equal(await paidAt(), null);
-    assert.deepEqual(await ownFinance(), {
-      totalCollected: '0.00',
-      totalProviderPayouts: '0.00',
-      totalRevenue: '0.00',
-      outstandingRevenue: '400.00',
+    // 6. Confirmed payments are final: rejecting a COMPLETED payment returns 409 and preserves paid_at
+    const rejectConfirmed = await api(`/payments/${paymentId}/status`, superCookie, {
+      method: 'PATCH',
+      json: { status: PaymentStatus.REJECTED },
     });
+    assert.equal(rejectConfirmed.status, 409);
+    assert.ok(await paidAt());
   });
 
   describe('stored routines (get_financial_summary & get_monthly_revenue)', () => {

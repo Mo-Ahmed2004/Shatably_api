@@ -139,9 +139,8 @@ paths:
       summary: Approve or reject a payment (Admin)
       description: |
         Moderators and super admins verify payment proofs:
-        - `PENDING_VERIFICATION → COMPLETED`: sets `approved_by_admin_id` and `paid_at` (the date revenue is counted on), notifies client (verified) and provider (payment received; platform will pay milestone amount).
-        - `PENDING_VERIFICATION → REJECTED`: requires `reason`, notifies client to upload a new proof.
-        - `COMPLETED → REJECTED`: admin correction, requires `reason`, clears `approved_by_admin_id` and `paid_at`, and notifies both client and provider.
+        - `PENDING_VERIFICATION → COMPLETED`: sets `approved_by_admin_id` and `paid_at` (the date revenue is counted on), notifies client (verified) and provider (payment received; platform will pay milestone amount). Once `COMPLETED`, a payment is final and cannot be rejected.
+        - `PENDING_VERIFICATION → REJECTED`: optional `reason`, notifies client to upload a new proof.
       security:
         - cookieAuth: []
       parameters:
@@ -170,7 +169,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaymentResponse'
         '400':
-          description: Invalid paymentId UUID, invalid status, or missing reason when rejecting
+          description: Invalid paymentId UUID or invalid status
           content:
             application/json:
               schema:
@@ -292,7 +291,6 @@ components:
     PaymentStatusRequest:
       type: object
       required: [status]
-      description: A non-empty `reason` is required when `status` is `REJECTED`.
       properties:
         status:
           $ref: '#/components/schemas/PaymentStatus'
@@ -300,7 +298,7 @@ components:
         reason:
           type: string
           maxLength: 500
-          description: Required when status is REJECTED
+          description: Optional note included in the rejection notification
           example: Transfer reference is unreadable
 
     PaymentListResponse:

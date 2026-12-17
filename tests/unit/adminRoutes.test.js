@@ -14,6 +14,7 @@ const mockAdminService = {
   listAdmins: mock.fn(),
   createAdmin: mock.fn(),
   changeAdminRole: mock.fn(),
+  deleteAdmin: mock.fn(),
 };
 const mockStatsService = { getStats: mock.fn(), getReport: mock.fn() };
 
@@ -65,6 +66,7 @@ const ALL_ROUTES = [
   ['/admins', {}],
   ['/admins', { method: 'POST', body: newAdmin }],
   [rolePath, { method: 'PATCH', body: { role: ADMIN_ROLES.SUPER_ADMIN } }],
+  [`/admins/${adminId}`, { method: 'DELETE' }],
   ['/stats', {}],
   ['/reports/payments', {}],
 ];
@@ -145,6 +147,19 @@ describe('Admin HTTP Routes (/api/v1/admin)', () => {
       assert.deepEqual((await res.json()).data.admin, body);
       const args = mockAdminService.changeAdminRole.mock.calls[0].arguments;
       assert.deepEqual(args.slice(1), [adminId, body]);
+    });
+
+    it('DELETE /admins/:adminId validates the id and returns 204', async () => {
+      const badId = await request('/admins/nope', { method: 'DELETE' });
+      assert.equal(badId.status, 400);
+      assert.equal(mockAdminService.deleteAdmin.mock.callCount(), 0);
+
+      mockAdminService.deleteAdmin.mock.mockImplementationOnce(async () => {});
+      const res = await request(`/admins/${adminId}`, { method: 'DELETE' });
+      assert.equal(res.status, 204);
+      const [viewer, targetId] = mockAdminService.deleteAdmin.mock.calls[0].arguments;
+      assert.equal(viewer.u_id, userId);
+      assert.equal(targetId, adminId);
     });
   });
 
