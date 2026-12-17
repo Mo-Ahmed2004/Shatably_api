@@ -156,9 +156,11 @@ export const updateProfile = (u_id, payload, db = prisma) => {
   return applyProfileUpdate(db, u_id, payload);
 };
 
-// Only services/reviews.js (recomputeProviderRating) may call this
-export const updateAvgRating = (u_id, avg_rating, db = prisma) =>
-  db.provider.update({ where: { u_id }, data: { avg_rating }, select: { u_id: true } });
+// Stored procedure (migration simple_stored_procedures). Only services/reviews.js (recomputeProviderRating) may call this.
+export const updateAvgRating = async (u_id, avg_rating, db = prisma) => {
+  await db.$executeRaw`CALL update_provider_avg_rating(${u_id}::uuid, ${avg_rating}::numeric)`;
+  return { u_id };
+};
 
 // Verification documents
 export const listDocs = (provider_id, db = prisma) =>
@@ -184,18 +186,20 @@ export const deleteDoc = (id, db = prisma) =>
     where: { id },
   });
 
+// Stored procedure (migration simple_stored_procedures). Guarded by `from` status so concurrent updates return 0.
 export const updateDocStatus = async (
   u_id,
-  { from, doc_status, verified_by_admin_id, verified_at },
+  { from, doc_status, verified_by_admin_id = null, verified_at = null },
   db = prisma
 ) => {
-  const { count } = await db.provider.updateMany({
-    where: { u_id, doc_status: from },
-    data: {
-      doc_status,
-      ...(verified_by_admin_id !== undefined ? { verified_by_admin_id } : {}),
-      ...(verified_at !== undefined ? { verified_at } : {}),
-    },
-  });
-  return count;
+  const [result] = await db.$queryRaw`
+    CALL review_provider_docs(
+      ${u_id}::uuid,
+      ${from}::text,
+      ${doc_status}::text,
+      ${verified_by_admin_id}::uuid,
+      ${verified_at}::timestamp
+    )
+  `;
+  return result.updated_count;
 };

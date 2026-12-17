@@ -51,12 +51,11 @@ export const attach = ({ model, id }, notification_id, db = prisma) => {
   return db[model].update({ where: { [idField]: id }, data: { noti_id: notification_id } });
 };
 
+// Stored procedure (migration simple_stored_procedures). Always tagged template so args are parameterized.
 export const markRead = async (notification_id, recipient_id, db = prisma) => {
-  const { count } = await db.notification.updateMany({
-    where: { notification_id, recipient_id },
-    data: { status: NotificationStatus.READ },
-  });
-  return count;
+  const [result] =
+    await db.$queryRaw`CALL mark_notification_read(${notification_id}::uuid, ${recipient_id}::uuid)`;
+  return result.updated_count;
 };
 
 export const markReadByLink = async ({ recipient_id, type, link }, db = prisma) => {
