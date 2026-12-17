@@ -38,6 +38,18 @@ describe('authValidator', () => {
       assert.equal('role' in result.data, false);
     });
 
+    it('returns descriptive required messages when required fields are omitted', () => {
+      const result = clientSignupSchema.safeParse({});
+      assert.equal(result.success, false);
+      const byField = Object.fromEntries(result.error.issues.map((i) => [i.path[0], i.message]));
+      assert.equal(byField.fname, 'First name is required');
+      assert.equal(byField.lname, 'Last name is required');
+      assert.equal(byField.email, 'Email is required');
+      assert.equal(byField.phone_num, 'Phone number is required');
+      assert.equal(byField.city, 'City is required');
+      assert.equal(byField.password, 'Password is required');
+    });
+
     it('rejects invalid email, short password, and invalid phone number', () => {
       const result = clientSignupSchema.safeParse({
         ...baseUser,
@@ -107,19 +119,31 @@ describe('authValidator', () => {
       assert.ok(result.data.found_at instanceof Date);
     });
 
-    it('rejects duplicate trades, empty trades, and non-positive hourly_rate', () => {
+    it('rejects duplicate trades, empty trades, and out-of-range hourly_rate', () => {
       const result = providerSignupSchema.safeParse({
         ...baseUser,
         provider_type: 'worker',
         description: 'Electrician',
         trades: ['ELECTRICAL', 'ELECTRICAL'],
-        hourly_rate: 0,
+        hourly_rate: 99,
       });
 
       assert.equal(result.success, false);
       const messages = result.error.issues.map((i) => i.message);
       assert.ok(messages.some((m) => /duplicates/i.test(m)));
-      assert.ok(messages.some((m) => /greater than 0/i.test(m)));
+      assert.ok(messages.includes('Hourly rate must be at least 100 EGP'));
+
+      const tooHigh = providerSignupSchema.safeParse({
+        ...baseUser,
+        provider_type: 'worker',
+        description: 'Electrician',
+        trades: ['ELECTRICAL'],
+        hourly_rate: 10001,
+      });
+      assert.equal(tooHigh.success, false);
+      assert.ok(
+        tooHigh.error.issues.some((i) => i.message === 'Hourly rate must be at most 10,000 EGP')
+      );
     });
 
     it('rejects future found_at dates and unknown provider_type', () => {

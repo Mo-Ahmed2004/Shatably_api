@@ -49,8 +49,8 @@ describe('applicationValidator', () => {
     it('tolerates cent rounding in the sum', () => {
       const result = createApplicationSchema.safeParse({
         ...validApplication(),
-        bid: 0.3,
-        milestones: [milestone(0.1, 15), milestone(0.2, 20)],
+        bid: 500.3,
+        milestones: [milestone(500.1, 15), milestone(0.2, 20)],
       });
       assert.equal(result.success, true);
     });
@@ -83,16 +83,34 @@ describe('applicationValidator', () => {
       const none = createApplicationSchema.safeParse({ ...validApplication(), milestones: [] });
       assert.ok(messagesOf(none).includes('Add at least one milestone'));
 
-      const many = Array.from({ length: 21 }, () => milestone(10, 15));
-      const tooMany = createApplicationSchema.safeParse({ ...validApplication(), bid: 210, milestones: many });
+      const many = Array.from({ length: 21 }, () => milestone(50, 15));
+      const tooMany = createApplicationSchema.safeParse({ ...validApplication(), bid: 1050, milestones: many });
       assert.ok(messagesOf(tooMany).includes('At most 20 milestones'));
 
       const twenty = createApplicationSchema.safeParse({
         ...validApplication(),
-        bid: 200,
+        bid: 1000,
         milestones: many.slice(0, 20),
       });
       assert.equal(twenty.success, true);
+    });
+
+    it('enforces bid bounds between 500 EGP and 500,000 EGP', () => {
+      const tooLow = createApplicationSchema.safeParse({
+        ...validApplication(),
+        bid: 499,
+        milestones: [milestone(499, 15)],
+      });
+      assert.equal(tooLow.success, false);
+      assert.ok(messagesOf(tooLow).includes('Bid must be at least 500 EGP'));
+
+      const tooHigh = createApplicationSchema.safeParse({
+        ...validApplication(),
+        bid: 500001,
+        milestones: [milestone(500001, 15)],
+      });
+      assert.equal(tooHigh.success, false);
+      assert.ok(messagesOf(tooHigh).includes('Bid must be at most 500,000 EGP'));
     });
 
     it('requires bid, duration and milestone fields', () => {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PAGINATION } from '../utils/constants.js';
-import { uuidParams, requiredText } from './common.js';
+import { uuidParams, requiredText, parseNumberInput } from './common.js';
 
 // Params
 export const chatIdParams = uuidParams('chatId');
@@ -8,12 +8,15 @@ export const chatIdParams = uuidParams('chatId');
 // Queries
 export const listMessagesQuery = z.object({
   before: z.coerce.date({ error: 'before must be a valid date' }).optional(),
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1, 'limit must be at least 1')
-    .max(PAGINATION.MAX_LIMIT, `limit must be at most ${PAGINATION.MAX_LIMIT}`)
-    .default(PAGINATION.CHAT_MESSAGES_LIMIT),
+  limit: z.preprocess(
+    parseNumberInput(true),
+    z
+      .number({ error: 'limit must be a whole number' })
+      .int('limit must be a whole number')
+      .min(1, 'limit must be at least 1')
+      .max(PAGINATION.MAX_LIMIT, `limit must be at most ${PAGINATION.MAX_LIMIT}`)
+      .default(PAGINATION.CHAT_MESSAGES_LIMIT)
+  ),
 });
 
 // Bodies

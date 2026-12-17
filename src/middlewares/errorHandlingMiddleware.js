@@ -16,6 +16,9 @@ function handlePrismaKnownError(err) {
   if (err.constructor?.name !== "PrismaClientKnownRequestError") return null;
 
   switch (err.code) {
+    case "P2000":
+      // Value too long for column
+      return new AppError("One of the provided values is too long", 400);
     case "P2002": {
       //Unique
       const target =
@@ -26,6 +29,9 @@ function handlePrismaKnownError(err) {
     case "P2003":
       // Foreignkey 
       return new AppError("Referenced record does not exist", 400);
+    case "P2020":
+      // Value out of range for numeric/date column
+      return new AppError("One of the provided values is out of the allowed range", 400);
     case "P2025":
       //Record not found
       return new AppError("Record not found", 404);
@@ -35,7 +41,7 @@ function handlePrismaKnownError(err) {
 }
 function handlePrismaValidationError(err) {
   if (err.constructor?.name !== "PrismaClientValidationError") return null;
-  return new AppError("Invalid database query — check your data types", 400);
+  return new AppError("Invalid request data — please check your input values", 400);
 }
 
 //Invalid Parsed json

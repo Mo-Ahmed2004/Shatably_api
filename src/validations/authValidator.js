@@ -11,7 +11,12 @@ import {
 // Login & password reset
 export const loginSchema = z.object({
   email: emailField,
-  password: z.string().min(1, 'Password is required'),
+  password: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? 'Password is required' : 'Password must be a string',
+    })
+    .min(1, 'Password is required'),
 });
 
 export const requestPasswordResetSchema = z.object({
@@ -19,13 +24,26 @@ export const requestPasswordResetSchema = z.object({
 });
 
 export const resetPasswordSchema = z.object({
-  token: z.string().trim().min(1, 'Reset token is required'),
+  token: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? 'Reset token is required' : 'Reset token must be a string',
+    })
+    .trim()
+    .min(1, 'Reset token is required'),
   password: passwordField,
 });
 
 export const changePasswordSchema = z
   .object({
-    oldPassword: z.string().min(1, 'Current password is required'),
+    oldPassword: z
+      .string({
+        error: (issue) =>
+          issue.input === undefined
+            ? 'Current password is required'
+            : 'Current password must be a string',
+      })
+      .min(1, 'Current password is required'),
     newPassword: passwordField,
     confirmPassword: passwordField,
   })

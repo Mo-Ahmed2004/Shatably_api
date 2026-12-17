@@ -94,9 +94,18 @@ describe('postValidator', () => {
       assert.ok(messagesOf(blank).includes('Location is required'));
     });
 
-    it('rejects a non-positive budget', () => {
-      const result = createPostSchema.safeParse({ ...validPost, budget: '0' });
-      assert.ok(messagesOf(result).includes('Budget must be greater than 0'));
+    it('enforces budget bounds (500–500,000 EGP) and treats blank optional budget as omitted', () => {
+      const low = createPostSchema.safeParse({ ...validPost, budget: '499' });
+      assert.equal(low.success, false);
+      assert.ok(messagesOf(low).includes('Budget must be at least 500 EGP'));
+
+      const high = createPostSchema.safeParse({ ...validPost, budget: '500001' });
+      assert.equal(high.success, false);
+      assert.ok(messagesOf(high).includes('Budget must be at most 500,000 EGP'));
+
+      const blank = createPostSchema.safeParse({ ...validPost, budget: '' });
+      assert.equal(blank.success, true);
+      assert.equal(blank.data.budget, undefined);
     });
   });
 
@@ -128,7 +137,10 @@ describe('postValidator', () => {
       const result = listPostsQuery.safeParse({ minBudget: '900', maxBudget: '100' });
       assert.equal(result.success, false);
       assert.deepEqual(result.error.issues[0].path, ['maxBudget']);
-      assert.equal(result.error.issues[0].message, 'maxBudget must be greater than minBudget');
+      assert.equal(
+        result.error.issues[0].message,
+        'maxBudget must be greater than or equal to minBudget'
+      );
     });
 
     it('rejects unknown sort, trade and status values', () => {

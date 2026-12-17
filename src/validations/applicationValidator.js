@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ApplicationStatus } from '@prisma/client';
+import { PRICE_LIMITS } from '../utils/constants.js';
 import {
   uuidParams,
   paginationQuery,
@@ -17,25 +18,29 @@ const MAX_MILESTONES = 20;
 const milestoneInput = z.object({
   title: requiredText('Milestone title', 150),
   description: optionalText('Milestone description', 2000),
-  amount: positiveMoney('Milestone amount'),
+  amount: positiveMoney('Milestone amount', { max: PRICE_LIMITS.MILESTONE_MAX }),
   due_date: dateField('Due date'),
 });
 
 const applicationBody = z.object({
-  bid: positiveMoney('Bid'),
+  bid: positiveMoney('Bid', { min: PRICE_LIMITS.BID_MIN, max: PRICE_LIMITS.BID_MAX }),
   message: optionalText('Message', 2000),
   start_date: dateField('Start date'),
   duration: requiredText('Duration', 50),
   milestones: z
-    .array(milestoneInput, { error: 'Milestones must be a list' })
+    .array(milestoneInput, {
+      error: (issue) =>
+        issue.input === undefined ? 'Add at least one milestone' : 'Milestones must be a list',
+    })
     .min(1, 'Add at least one milestone')
     .max(MAX_MILESTONES, `At most ${MAX_MILESTONES} milestones`),
 });
 
-// Local midnight: "today" is still a valid start date
+// UTC midnight: `YYYY-MM-DD` strings parse as UTC midnight, so comparing in UTC avoids
+// timezone drift rejecting "today" when local date != UTC date.
 const startOfToday = () => {
   const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 };
 
 // Cross-field rules (skipped when the fields involved are absent, so partial edits reuse them;

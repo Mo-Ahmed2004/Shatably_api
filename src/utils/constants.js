@@ -27,6 +27,17 @@ export const PLATFORM_FEE_PERCENT = Number(process.env.PLATFORM_FEE_PERCENT) || 
 export const RECOMMENDED_POSTS_LIMIT = 20;
 export const PORTFOLIO_PREVIEW_LIMIT = 3; // items embedded in GET /providers/:providerId
 
+// Price & money bounds (EGP)
+export const PRICE_LIMITS = Object.freeze({
+  HOURLY_RATE_MIN: 100,
+  HOURLY_RATE_MAX: 10_000,
+  BUDGET_MIN: 500,
+  BUDGET_MAX: 500_000,
+  BID_MIN: 500,
+  BID_MAX: 500_000,
+  MILESTONE_MAX: 500_000,
+});
+
 // Admin reports (GET /admin/reports/:type)
 export const REPORT_TYPES = Object.freeze([
   'users',
@@ -74,6 +85,7 @@ export const PAGINATION = Object.freeze({
   DEFAULT_LIMIT: 20,
   CHAT_MESSAGES_LIMIT: 30,
   MAX_LIMIT: 100,
+  MAX_PAGE: 10_000,
 });
 
 // Uploads (validated in uploadMiddleware.js before anything reaches storage)

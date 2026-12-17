@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProviderDocStatus, trade_types } from '@prisma/client';
+import { PRICE_LIMITS } from '../utils/constants.js';
 import {
   providerProfileFields,
   workerFields,
@@ -10,6 +11,8 @@ import {
   optionalText,
   sortField,
   statusBody,
+  enumField,
+  parseNumberInput,
 } from './common.js';
 
 // Params & queries
@@ -25,12 +28,29 @@ export const portfolioImageParams = uuidParams('pid', 'imageId');
 
 export const searchProvidersQuery = paginationQuery.extend({
   q: optionalText('Search text', 100),
-  trade: z.enum(Object.values(trade_types)).optional(),
+  trade: enumField(Object.values(trade_types), 'trade').optional(),
   city: optionalText('City'),
-  type: z.enum(['worker', 'contracting_company']).optional(),
-  minRating: z.coerce.number().min(0).max(5).optional(),
-  maxHourlyRate: z.coerce.number().positive().optional(),
-  doc_status: z.enum(Object.values(ProviderDocStatus)).optional(),
+  type: enumField(['worker', 'contracting_company'], 'type').optional(),
+  minRating: z.preprocess(
+    parseNumberInput(true),
+    z
+      .number({ error: 'minRating must be a number' })
+      .min(0, 'minRating must be between 0 and 5')
+      .max(5, 'minRating must be between 0 and 5')
+      .optional()
+  ),
+  maxHourlyRate: z.preprocess(
+    parseNumberInput(true),
+    z
+      .number({ error: 'maxHourlyRate must be a number' })
+      .positive('maxHourlyRate must be greater than 0')
+      .max(
+        PRICE_LIMITS.HOURLY_RATE_MAX,
+        `maxHourlyRate must be at most ${PRICE_LIMITS.HOURLY_RATE_MAX.toLocaleString('en-US')} EGP`
+      )
+      .optional()
+  ),
+  doc_status: enumField(Object.values(ProviderDocStatus), 'doc_status').optional(),
   sort: sortField(['rating', 'hourly_rate', 'newest']),
   forPost: z.uuid('forPost must be a valid id').optional(), // invite screen flags (owning client only)
 });

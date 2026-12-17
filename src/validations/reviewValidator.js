@@ -1,14 +1,26 @@
 import { z } from 'zod';
 import { ReviewStatus } from '@prisma/client';
-import { uuidParams, paginationQuery, optionalText, statusBody } from './common.js';
+import {
+  uuidParams,
+  paginationQuery,
+  optionalText,
+  statusBody,
+  parseNumberInput,
+} from './common.js';
 
 // Fields
 const RATING_RANGE_MESSAGE = 'Rating must be between 1 and 5';
-const ratingField = z.coerce
-  .number({ error: 'Rating must be a number' })
-  .int('Rating must be a whole number')
-  .min(1, RATING_RANGE_MESSAGE)
-  .max(5, RATING_RANGE_MESSAGE);
+const ratingField = z.preprocess(
+  parseNumberInput(false),
+  z
+    .number({
+      error: (issue) =>
+        issue.input === undefined ? 'Rating is required' : 'Rating must be a number',
+    })
+    .int('Rating must be a whole number')
+    .min(1, RATING_RANGE_MESSAGE)
+    .max(5, RATING_RANGE_MESSAGE)
+);
 
 // Params & queries
 export const reviewIdParams = uuidParams('reviewId');

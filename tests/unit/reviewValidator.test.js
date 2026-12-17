@@ -27,7 +27,7 @@ describe('reviewValidator', () => {
         [0, 'Rating must be between 1 and 5'],
         [6, 'Rating must be between 1 and 5'],
         [4.5, 'Rating must be a whole number'],
-        [undefined, 'Rating must be a number'],
+        [undefined, 'Rating is required'],
         ['great', 'Rating must be a number'],
       ];
       for (const [rating, message] of cases) {

@@ -38,11 +38,23 @@ describe('providerValidator', () => {
       assert.equal(parsed.sort, 'rating');
     });
 
-    it('rejects bad sort, bad trade, and out-of-range numbers', () => {
+    it('rejects bad sort, bad trade, and out-of-range numbers with custom messages', () => {
       assert.equal(searchProvidersQuery.safeParse({ sort: 'price' }).success, false);
-      assert.equal(searchProvidersQuery.safeParse({ trade: 'ROOFING' }).success, false);
-      assert.equal(searchProvidersQuery.safeParse({ minRating: '6' }).success, false);
-      assert.equal(searchProvidersQuery.safeParse({ maxHourlyRate: '0' }).success, false);
+      const badTrade = searchProvidersQuery.safeParse({ trade: 'ROOFING' });
+      assert.equal(badTrade.success, false);
+      assert.match(badTrade.error.issues[0].message, /^trade must be one of: /);
+
+      const badRating = searchProvidersQuery.safeParse({ minRating: '6' });
+      assert.equal(badRating.success, false);
+      assert.equal(badRating.error.issues[0].message, 'minRating must be between 0 and 5');
+
+      const badRate = searchProvidersQuery.safeParse({ maxHourlyRate: '0' });
+      assert.equal(badRate.success, false);
+      assert.equal(badRate.error.issues[0].message, 'maxHourlyRate must be greater than 0');
+
+      const tooHighRate = searchProvidersQuery.safeParse({ maxHourlyRate: '10001' });
+      assert.equal(tooHighRate.success, false);
+      assert.equal(tooHighRate.error.issues[0].message, 'maxHourlyRate must be at most 10,000 EGP');
     });
   });
 

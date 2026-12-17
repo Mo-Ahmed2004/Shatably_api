@@ -7,14 +7,15 @@ import {
   paginationQuery,
   optionalText,
   statusBody,
+  enumField,
 } from './common.js';
 
 // Params & queries
 export const userIdParams = uuidParams('userId');
 
 export const listUsersQuery = paginationQuery.extend({
-  role: z.enum(Object.values(ROLES)).optional(),
-  status: z.enum(Object.values(UserStatus)).optional(),
+  role: enumField(Object.values(ROLES), 'role').optional(),
+  status: enumField(Object.values(UserStatus), 'status').optional(),
   q: optionalText('Search text', 100),
 });
 
