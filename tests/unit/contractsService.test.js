@@ -280,25 +280,17 @@ describe('contractsService', () => {
       assert.match(notifs[0].message, /TERMINATED/);
     });
 
-    it('force-completes contract and auto-completes post when no other incomplete contracts exist', async () => {
-      const active = makeContract();
-      const completed = makeContract({ status: ContractStatus.COMPLETED });
-      mockContractRepo.findDetails.mock.mockImplementationOnce(async () => active, 0);
-      mockContractRepo.updateStatusGuarded.mock.mockImplementationOnce(async () => ({ count: 1 }));
-      mockContractRepo.countActiveOrIncompleteForPost.mock.mockImplementationOnce(async () => 0);
-      mockPostRepo.updateStatusGuarded.mock.mockImplementationOnce(async () => ({ count: 1 }));
-      mockContractRepo.findDetails.mock.mockImplementationOnce(async () => completed, 1);
+    it('rejects admin trying to force-complete an active contract with 403', async () => {
+      mockContractRepo.findDetails.mock.mockImplementationOnce(async () => makeContract());
 
-      await contractService.changeContractStatus(adminViewer, 'contract-1', {
-        status: ContractStatus.COMPLETED,
-      });
-
-      assert.deepEqual(mockPostRepo.updateStatusGuarded.mock.calls[0].arguments, [
-        'post-1',
-        JobPostStatus.IN_PROGRESS,
-        JobPostStatus.COMPLETED,
-        mockTx,
-      ]);
+      await assert.rejects(
+        () =>
+          contractService.changeContractStatus(adminViewer, 'contract-1', {
+            status: ContractStatus.COMPLETED,
+          }),
+        (err) => err.statusCode === 403
+      );
+      assert.equal(mockContractRepo.updateStatusGuarded.mock.callCount(), 0);
     });
 
     it('throws 409 when guarded update returns count 0', async () => {

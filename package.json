@@ -21,7 +21,9 @@
     "prisma:migrate": "npx prisma migrate dev",
     "prisma:deploy": "npx prisma migrate deploy",
     "prisma:studio": "npx prisma studio",
-    "prisma:seed": "npx prisma db seed"
+    "prisma:seed": "npx prisma db seed",
+    "prisma:seed:sample": "node --env-file-if-exists=.env prisma/seed-sample.js",
+    "prisma:purge-users": "node --env-file-if-exists=.env prisma/purge-non-super-admins.js"
   },
   "keywords": [],
   "type": "module",

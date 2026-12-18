@@ -250,7 +250,7 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
     );
     assert.equal(unbanned.post.status, JobPostStatus.OPEN);
 
-    // 4. Contracts & Milestone Override: Moderator overrides milestone then terminates active contract
+    // 4. Contracts & Milestone Guards: Moderator cannot mutate milestones (403) or force-complete (403), but can terminate an active contract
     const disputed = await createHiredContract({
       clientCookie,
       providerCookie: pendingProvCookie,
@@ -261,12 +261,18 @@ describe('Cross-Domain Integration — Moderator & Super Admin User Stories', ()
       ],
     });
     const disputedMs1Path = `/contracts/${disputed.contractId}/milestones/${disputed.milestones[0].m_id}/status`;
-    await expectData(
-      await api(disputedMs1Path, modCookie, {
-        method: 'PATCH',
-        json: { status: MilestoneStatus.IN_PROGRESS },
-      })
-    );
+    const modMilestoneRes = await api(disputedMs1Path, modCookie, {
+      method: 'PATCH',
+      json: { status: MilestoneStatus.IN_PROGRESS },
+    });
+    assert.equal(modMilestoneRes.status, 403);
+
+    const modForceCompleteRes = await api(`/contracts/${disputed.contractId}/status`, modCookie, {
+      method: 'PATCH',
+      json: { status: ContractStatus.COMPLETED },
+    });
+    assert.equal(modForceCompleteRes.status, 403);
+
     const terminated = await expectData(
       await api(`/contracts/${disputed.contractId}/status`, modCookie, {
         method: 'PATCH',
