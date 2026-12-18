@@ -12,6 +12,7 @@ process.env.JWT_ACCESS_EXPIRES_IN = '15m';
 
 const mockReviewService = {
   formatReview: mock.fn(),
+  recomputeProviderRating: mock.fn(),
   listReviews: mock.fn(),
   createReview: mock.fn(),
   updateReview: mock.fn(),

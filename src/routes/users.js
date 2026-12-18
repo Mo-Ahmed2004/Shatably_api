@@ -1,14 +1,17 @@
 import { Router } from 'express';
-import { verifyAuth, requireAdminRole } from '../middlewares/authMiddleware.js';
+import { verifyAuth, allowedTo, requireAdminRole } from '../middlewares/authMiddleware.js';
 import validate from '../middlewares/validatorMiddleware.js';
+import { ROLES } from '../utils/constants.js';
 import {
   userIdParams,
   listUsersQuery,
   updateMeSchema,
+  deleteMeSchema,
   userStatusSchema,
 } from '../validations/userValidator.js';
 import {
   updateMe,
+  deleteMe,
   listUsers,
   getUser,
   changeStatus,
@@ -23,6 +26,19 @@ const router = Router();
  * @access Private (Authenticated)
  */
 router.patch('/me', verifyAuth, validate({ body: updateMeSchema }), updateMe);
+
+/**
+ * @desc   Permanently delete the authenticated client/provider account (password confirmation required)
+ * @route  DELETE /api/v1/users/me
+ * @access Private (Client, Provider)
+ */
+router.delete(
+  '/me',
+  verifyAuth,
+  allowedTo(ROLES.CLIENT, ROLES.PROVIDER),
+  validate({ body: deleteMeSchema }),
+  deleteMe
+);
 
 // Admin user management
 /**

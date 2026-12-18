@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   emailField,
   passwordField,
+  currentPasswordField,
   userProfileFields,
   providerProfileFields,
   workerFields,
@@ -11,12 +12,7 @@ import {
 // Login & password reset
 export const loginSchema = z.object({
   email: emailField,
-  password: z
-    .string({
-      error: (issue) =>
-        issue.input === undefined ? 'Password is required' : 'Password must be a string',
-    })
-    .min(1, 'Password is required'),
+  password: currentPasswordField(),
 });
 
 export const requestPasswordResetSchema = z.object({
@@ -36,14 +32,7 @@ export const resetPasswordSchema = z.object({
 
 export const changePasswordSchema = z
   .object({
-    oldPassword: z
-      .string({
-        error: (issue) =>
-          issue.input === undefined
-            ? 'Current password is required'
-            : 'Current password must be a string',
-      })
-      .min(1, 'Current password is required'),
+    oldPassword: currentPasswordField('Current password'),
     newPassword: passwordField,
     confirmPassword: passwordField,
   })

@@ -37,6 +37,41 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Users]
+      summary: Permanently delete the authenticated client or provider account
+      description: >
+        Hard-deletes the authenticated client or provider account and all owned records from the database
+        (along with stored files), and clears authentication cookies. Requires current password confirmation.
+        Blocked with `409` while the user has any `ACTIVE` contract or any payment not yet `COMPLETED`
+        (`UNPAID`, `PENDING_VERIFICATION`, or `REJECTED`). Admin accounts cannot use this endpoint (`403`).
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteMeRequest'
+            example:
+              password: Password123!
+      responses:
+        '204':
+          description: Account permanently deleted and auth cookies cleared
+        '400':
+          description: Validation failed (missing or invalid password field)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /api/v1/users:
     get:
@@ -208,6 +243,17 @@ components:
           type: string
           maxLength: 10
           example: en
+
+    DeleteMeRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          minLength: 1
+          format: password
+          example: Password123!
 
     UserStatusRequest:
       type: object

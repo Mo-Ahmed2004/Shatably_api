@@ -20,5 +20,23 @@ export const assertCanChangeUserStatus = (viewer, target) => {
   }
 };
 
+// A client/provider may only delete their account once all work and money are settled,
+// because the hard delete also removes the contracts and payments shared with the other party.
+export const assertCanDeleteAccount = ({ activeContracts, duePayments }) => {
+  if (activeContracts > 0) {
+    throw new AppError(
+      'You cannot delete your account while you have active contracts. Complete or terminate them first',
+      409
+    );
+  }
+
+  if (duePayments > 0) {
+    throw new AppError(
+      'You cannot delete your account while payments on your contracts are still due',
+      409
+    );
+  }
+};
+
 // List scope
 export const userScopeFor = (viewer) => ({ excludeUserId: viewer.u_id });
