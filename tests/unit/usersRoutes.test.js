@@ -12,6 +12,7 @@ process.env.JWT_ACCESS_EXPIRES_IN = '15m';
 
 const mockUserService = {
   updateMe: mock.fn(),
+  deleteMe: mock.fn(),
   listUsers: mock.fn(),
   getUser: mock.fn(),
   changeStatus: mock.fn(),
@@ -124,6 +125,74 @@ describe('Users HTTP Routes (/api/v1/users)', () => {
     assert.equal(okRes.status, 200);
     const body = await okRes.json();
     assert.equal(body.data.user.fname, 'Omar');
+  });
+
+  describe('DELETE /api/v1/users/me', () => {
+    it('returns 401 when unauthenticated', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/users/me`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'Password123!' }),
+      });
+      assert.equal(res.status, 401);
+      assert.equal(mockUserService.deleteMe.mock.callCount(), 0);
+    });
+
+    it('returns 403 when an admin attempts to delete their account via /users/me', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/users/me`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: authCookie(validUuid, ROLES.ADMIN),
+        },
+        body: JSON.stringify({ password: 'Password123!' }),
+      });
+      assert.equal(res.status, 403);
+      assert.equal(mockUserService.deleteMe.mock.callCount(), 0);
+    });
+
+    it('returns 400 when password is missing', async () => {
+      const res = await fetch(`${baseUrl}/api/v1/users/me`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: authCookie(validUuid, ROLES.CLIENT),
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(res.status, 400);
+      assert.equal(mockUserService.deleteMe.mock.callCount(), 0);
+    });
+
+    it('delegates to deleteMe for client and provider, clears auth cookies, and returns 204', async () => {
+      for (const role of [ROLES.CLIENT, ROLES.PROVIDER]) {
+        mockUserService.deleteMe.mock.mockImplementationOnce(async () => undefined);
+
+        const res = await fetch(`${baseUrl}/api/v1/users/me`, {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: authCookie(validUuid, role),
+          },
+          body: JSON.stringify({ password: 'Password123!' }),
+        });
+
+        assert.equal(res.status, 204);
+        const setCookies = res.headers.getSetCookie().join('; ');
+        assert.match(setCookies, /accessToken=;/);
+        assert.match(setCookies, /refreshToken=;/);
+      }
+
+      assert.equal(mockUserService.deleteMe.mock.callCount(), 2);
+      assert.deepEqual(mockUserService.deleteMe.mock.calls[0].arguments, [
+        { u_id: validUuid, role: ROLES.CLIENT },
+        { password: 'Password123!' },
+      ]);
+      assert.deepEqual(mockUserService.deleteMe.mock.calls[1].arguments, [
+        { u_id: validUuid, role: ROLES.PROVIDER },
+        { password: 'Password123!' },
+      ]);
+    });
   });
 
   it('delegates PATCH /api/v1/users/:userId/status for active admin', async () => {

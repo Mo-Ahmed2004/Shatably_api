@@ -44,6 +44,7 @@ describe('Swagger / OpenAPI documentation', () => {
       ['post', '/api/v1/auth/reset-password'],
       ['post', '/api/v1/auth/change-password'],
       ['patch', '/api/v1/users/me'],
+      ['delete', '/api/v1/users/me'],
       ['get', '/api/v1/users'],
       ['get', '/api/v1/users/{userId}'],
       ['patch', '/api/v1/users/{userId}/status'],

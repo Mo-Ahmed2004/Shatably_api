@@ -40,6 +40,16 @@ export const passwordField = z
   .min(8, 'Password must be at least 8 characters')
   .max(128, 'Password must be at most 128 characters');
 
+// An existing password typed to confirm an action (login, password change, account deletion).
+// No length rules: it only has to be present, the service compares it with the stored hash.
+export const currentPasswordField = (label = 'Password') =>
+  z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? `${label} is required` : `${label} must be a string`,
+    })
+    .min(1, `${label} is required`);
+
 export const phoneField = z
   .string({
     error: (issue) =>
