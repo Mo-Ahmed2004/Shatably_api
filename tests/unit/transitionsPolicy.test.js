@@ -88,8 +88,11 @@ describe('policies/transitions', () => {
       assert.deepEqual(allowedNextStatuses('jobPost', 'IN_PROGRESS', ACTORS.ADMIN), ['CANCELLED', 'BANNED']);
       assert.deepEqual(allowedNextStatuses('application', 'PENDING', ACTORS.OWNER), ['ACCEPTED', 'REJECTED']);
       assert.deepEqual(allowedNextStatuses('application', 'PENDING', ACTORS.APPLICANT), ['WITHDRAWN']);
+      assert.deepEqual(allowedNextStatuses('contract', 'ACTIVE', ACTORS.ADMIN), ['TERMINATED']);
       assert.deepEqual(allowedNextStatuses('milestone', 'SUBMITTED', ACTORS.CLIENT), ['COMPLETED', 'REJECTED']);
       assert.deepEqual(allowedNextStatuses('milestone', 'PENDING', ACTORS.PROVIDER), ['IN_PROGRESS', 'SUBMITTED']);
+      assert.deepEqual(allowedNextStatuses('milestone', 'PENDING', ACTORS.ADMIN), []);
+      assert.deepEqual(allowedNextStatuses('milestone', 'SUBMITTED', ACTORS.ADMIN), []);
       assert.deepEqual(allowedNextStatuses('payment', 'PENDING_VERIFICATION', ACTORS.ADMIN), ['COMPLETED', 'REJECTED']);
       assert.deepEqual(allowedNextStatuses('user', 'SUSPENDED', ACTORS.ADMIN), ['ACTIVE', 'BANNED']);
       assert.deepEqual(allowedNextStatuses('invitation', 'PENDING', ACTORS.INVITEE), ['DECLINED']);

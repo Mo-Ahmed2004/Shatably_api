@@ -147,6 +147,16 @@ describe('Contracts HTTP Routes (/api/v1/contracts)', () => {
   });
 
   describe('PATCH /contracts/:contractId/milestones/:milestoneId/status', () => {
+    it('blocks admin role with 403', async () => {
+      const res = await request(`/contracts/${contractId}/milestones/${milestoneId}/status`, {
+        method: 'PATCH',
+        role: ROLES.ADMIN,
+        body: { status: MilestoneStatus.COMPLETED },
+      });
+      assert.equal(res.status, 403);
+      assert.equal(mockContractService.changeMilestoneStatus.mock.callCount(), 0);
+    });
+
     it('validates params/body (400) and delegates with viewer, contractId, milestoneId, body', async () => {
       const badParams = await request(`/contracts/${contractId}/milestones/bad-id/status`, {
         method: 'PATCH',

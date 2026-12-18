@@ -53,7 +53,7 @@ router.post(
 
 // Status transitions
 /**
- * @desc   Admin override to terminate or force-complete an active contract
+ * @desc   Admin override to terminate an active contract (dispute resolution)
  * @route  PATCH /api/v1/contracts/:contractId/status
  * @access Private (Admin - Moderator, Super Admin)
  */
@@ -65,13 +65,13 @@ router.patch(
 );
 
 /**
- * @desc   Advance a milestone through its lifecycle (provider: start/submit, client: confirm/reject, admin: any)
+ * @desc   Advance a milestone through its lifecycle (provider: start/submit, client: confirm/reject)
  * @route  PATCH /api/v1/contracts/:contractId/milestones/:milestoneId/status
- * @access Private (Authenticated)
+ * @access Private (Client, Provider)
  */
 router.patch(
   '/:contractId/milestones/:milestoneId/status',
-  allowedTo(ROLES.CLIENT, ROLES.PROVIDER, ROLES.ADMIN),
+  allowedTo(ROLES.CLIENT, ROLES.PROVIDER),
   validate({ params: milestoneParams, body: milestoneStatusSchema }),
   changeMilestoneStatus
 );

@@ -84,6 +84,15 @@ describe('contractsPolicy', () => {
       });
     });
 
+    it('returns empty allowedStatuses for admin on any milestone status', () => {
+      for (const status of Object.values(MilestoneStatus)) {
+        assert.deepEqual(
+          milestonePermissions(admin, activeContract, { status, payment: null }).allowedStatuses,
+          []
+        );
+      }
+    });
+
     it('returns empty allowedStatuses for any viewer on a TERMINATED or COMPLETED contract', () => {
       for (const viewer of [client, provider, admin]) {
         assert.deepEqual(

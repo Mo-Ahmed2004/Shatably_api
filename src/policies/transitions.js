@@ -52,25 +52,25 @@ export const TRANSITIONS = deepFreeze({
   },
   contract: {
     [ContractStatus.ACTIVE]: {
-      [ContractStatus.COMPLETED]: [SYSTEM, ADMIN],
+      [ContractStatus.COMPLETED]: [SYSTEM],
       [ContractStatus.TERMINATED]: [ADMIN],
     },
   },
   milestone: {
     [MilestoneStatus.PENDING]: {
-      [MilestoneStatus.IN_PROGRESS]: [PROVIDER, ADMIN],
-      [MilestoneStatus.SUBMITTED]: [PROVIDER, ADMIN],
+      [MilestoneStatus.IN_PROGRESS]: [PROVIDER],
+      [MilestoneStatus.SUBMITTED]: [PROVIDER],
     },
     [MilestoneStatus.IN_PROGRESS]: {
-      [MilestoneStatus.SUBMITTED]: [PROVIDER, ADMIN],
+      [MilestoneStatus.SUBMITTED]: [PROVIDER],
     },
     [MilestoneStatus.SUBMITTED]: {
-      [MilestoneStatus.COMPLETED]: [CLIENT, ADMIN],
-      [MilestoneStatus.REJECTED]: [CLIENT, ADMIN],
+      [MilestoneStatus.COMPLETED]: [CLIENT],
+      [MilestoneStatus.REJECTED]: [CLIENT],
     },
     [MilestoneStatus.REJECTED]: {
-      [MilestoneStatus.IN_PROGRESS]: [PROVIDER, ADMIN],
-      [MilestoneStatus.SUBMITTED]: [PROVIDER, ADMIN],
+      [MilestoneStatus.IN_PROGRESS]: [PROVIDER],
+      [MilestoneStatus.SUBMITTED]: [PROVIDER],
     },
   },
   payment: {

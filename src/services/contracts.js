@@ -198,10 +198,6 @@ export const changeContractStatus = async (viewer, contractId, { status }) => {
       throw new AppError('Contract status was changed by someone else, reload and try again', 409);
     }
 
-    if (status === ContractStatus.COMPLETED) {
-      await completePostIfDone(post, tx);
-    }
-
     await notifyMany(
       [
         { recipientId: post.posted_by, type: NotificationType.POST_STATUS, message, link },
